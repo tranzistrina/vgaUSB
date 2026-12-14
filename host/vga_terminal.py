@@ -28,34 +28,39 @@ def main():
     if not a.port:
         p.error("--port required")
     link = Link(a.port, a.baud)
-    link.call(1)
-    if a.color:
-        link.call(11, bytes(a.color))
-    if a.clear:
-        link.call(8)
-    if a.cursor:
-        link.call(10, bytes(a.cursor))
-    if a.text is not None:
-        send(link, a.text.encode())
-    if a.file:
-        with open(a.file, "rb") as f:
-            while chunk := f.read(4096):
+    try:
+        link.call(1)
+        if a.color:
+            link.call(11, bytes(a.color))
+        if a.clear:
+            link.call(8)
+        if a.cursor:
+            link.call(10, bytes(a.cursor))
+        if a.text is not None:
+            send(link, a.text.encode())
+        if a.file:
+            with open(a.file, "rb") as f:
+                while chunk := f.read(4096):
+                    send(link, chunk)
+        if a.interactive:
+            old = termios.tcgetattr(0)
+            try:
+                tty.setcbreak(0)
+                while chunk := os.read(0, 128):
+                    if chunk == b"\x04":
+                        break
+                    send(link, chunk)
+            finally:
+                termios.tcsetattr(0, termios.TCSADRAIN, old)
+        elif not any(
+            (a.status, a.file, a.clear, a.cursor, a.color, a.text is not None)
+        ):
+            while chunk := sys.stdin.buffer.read1(256):
                 send(link, chunk)
-    if a.interactive:
-        old = termios.tcgetattr(0)
-        try:
-            tty.setcbreak(0)
-            while chunk := os.read(0, 128):
-                if chunk == b"\x04":
-                    break
-                send(link, chunk)
-        finally:
-            termios.tcsetattr(0, termios.TCSADRAIN, old)
-    elif not any((a.status, a.file, a.clear, a.cursor, a.color, a.text is not None)):
-        while chunk := sys.stdin.buffer.read1(256):
-            send(link, chunk)
-    if a.status:
-        print(link.call(3).decode(), "retries", link.retries)
+        if a.status:
+            print(link.call(3).decode(), "retries", link.retries)
+    finally:
+        link.close()
 
 
 if __name__ == "__main__":

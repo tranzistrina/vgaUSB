@@ -20,6 +20,19 @@ def options():
     p.add_argument("--brightness", type=int, default=0)
     p.add_argument("--contrast", type=int, default=128)
     p.add_argument("--crop", action="store_true")
+    p.add_argument(
+        "--size",
+        choices=[
+            "128x72",
+            "160x90",
+            "160x120",
+            "256x144",
+            "256x240",
+            "320x180",
+            "320x240",
+        ],
+        default="256x144",
+    )
     p.add_argument("--raw", action="store_true")
     return p
 
@@ -102,12 +115,16 @@ def frame(link, data, size, previous=None, raw=False):
     link.call(19)
 
 
+def dimensions(args):
+    return tuple(map(int, args.size.split("x")))
+
+
 def setup(args):
     link = Link(args.port, args.baud)
     configure(
         link,
         args.mode,
-        (256, 144),
+        dimensions(args),
         args.dither,
         args.invert,
         args.brightness,
@@ -118,18 +135,21 @@ def setup(args):
 
 def convert(im, args):
     resize = ImageOps.fit if args.crop else ImageOps.pad
-    return pack(resize(im.convert("RGB"), (256, 144)), args.mode)
+    return pack(resize(im.convert("RGB"), dimensions(args)), args.mode)
 
 
 if __name__ == "__main__":
     args = options().parse_args()
     data = convert(ImageOps.exif_transpose(Image.open(args.source)), args)
     link = setup(args)
-    start = time.monotonic()
-    sent = link.sent
-    frame(link, data, (256, 144), raw=args.raw)
-    elapsed = time.monotonic() - start
-    print(
-        f"{elapsed:.3f}s {len(data)/elapsed:.0f} input B/s {(link.sent-sent)/elapsed:.0f} wire B/s retries={link.retries}",
-        link.call(3),
-    )
+    try:
+        start = time.monotonic()
+        sent = link.sent
+        frame(link, data, dimensions(args), raw=args.raw)
+        elapsed = time.monotonic() - start
+        print(
+            f"{elapsed:.3f}s {len(data)/elapsed:.0f} input B/s {(link.sent-sent)/elapsed:.0f} wire B/s retries={link.retries}",
+            link.call(3),
+        )
+    finally:
+        link.close()

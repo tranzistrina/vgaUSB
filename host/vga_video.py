@@ -2,13 +2,14 @@ import subprocess
 import threading
 import time
 from PIL import Image, ImageGrab
-from vga_image import options, setup, frame, convert
+from vga_image import options, setup, frame, convert, dimensions
 
 
 def run(a):
     if not 0 < a.fps <= 120 or a.key < 1:
         raise ValueError("fps or key interval")
     link = setup(a)
+    width, height = dimensions(a)
     process = None
     latest = [None]
     done = threading.Event()
@@ -16,11 +17,11 @@ def run(a):
     start = time.monotonic()
     if a.source != ":desktop":
         fit = (
-            "increase,crop=256:144"
+            f"increase,crop={width}:{height}"
             if a.crop
-            else "decrease,pad=256:144:(ow-iw)/2:(oh-ih)/2"
+            else f"decrease,pad={width}:{height}:(ow-iw)/2:(oh-ih)/2"
         )
-        vf = f"fps={a.fps},scale=256:144:force_original_aspect_ratio={fit}"
+        vf = f"fps={a.fps},scale={width}:{height}:force_original_aspect_ratio={fit}"
         process = subprocess.Popen(
             [
                 "ffmpeg",
@@ -44,10 +45,10 @@ def run(a):
         try:
             while not done.is_set():
                 if process:
-                    data = process.stdout.read(256 * 144 * 3)
-                    if len(data) != 256 * 144 * 3:
+                    data = process.stdout.read(width * height * 3)
+                    if len(data) != width * height * 3:
                         break
-                    im = Image.frombytes("RGB", (256, 144), data)
+                    im = Image.frombytes("RGB", (width, height), data)
                 else:
                     im = ImageGrab.grab(xdisplay="")
                 if done.wait(max(0, start + i / a.fps - time.monotonic())):
@@ -78,15 +79,14 @@ def run(a):
                 frame(
                     link,
                     data,
-                    (256, 144),
+                    (width, height),
                     None if count % a.key == 0 or a.raw else prev,
                     a.raw,
                 )
             except TimeoutError:
-                prev = None
-                if done.is_set():
-                    ready.set()
-                continue
+                # A late partial update must be repaired even at EOF.
+                link.call(5)
+                frame(link, data, (width, height), None, a.raw)
             prev = data
             if done.is_set():
                 ready.set()
@@ -104,6 +104,7 @@ def run(a):
         if process and process.poll() is None:
             process.terminate()
             process.wait()
+        link.close()
 
 
 if __name__ == "__main__":

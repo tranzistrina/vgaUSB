@@ -39,6 +39,7 @@ def ports():
 
 class Link:
     def __init__(self, port, baud=115200):
+        self.active_rate = baud
         self.seq = secrets.randbelow(65536)
         self.retries = self.bad = self.sent = 0
         self.s = serial.Serial(
@@ -52,16 +53,26 @@ class Link:
         termios.tcsetattr(self.s, termios.TCSANOW, attrs)
         self.s.reset_input_buffer()
         if baud != 115200:
-            self.speed(baud)
-            import atexit
-
-            atexit.register(self.close)
+            try:
+                self.speed(baud)
+            except TimeoutError:
+                # A previous sender may have exited at the requested rate.
+                self.s.baudrate = baud
+                self.call(1)
 
     def close(self):
         if self.s.is_open:
             try:
                 if self.s.baudrate != 115200:
-                    self.speed(115200)
+                    try:
+                        self.speed(115200)
+                    except TimeoutError:
+                        self.s.baudrate = 115200
+                        try:
+                            self.call(1)
+                        except TimeoutError:
+                            self.s.baudrate = self.active_rate
+                            self.speed(115200)
             finally:
                 self.s.close()
 
