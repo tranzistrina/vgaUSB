@@ -1,6 +1,7 @@
 """Interactive CVBS test cards. Keep each card until the operator advances."""
 
 import csv
+import serial
 import datetime as dt
 import select
 import sys
@@ -154,11 +155,36 @@ def main(port, reviewing=False):
     folder = Path("logs")
     folder.mkdir(exist_ok=True)
     path = folder / dt.datetime.now().strftime("tv-%Y%m%d-%H%M%S.csv")
-    link = Link(port)
+    rate = 2000000 if reviewing else 1000000
+    link = None
+
+    def connect():
+        nonlocal link
+        if link is not None:
+            link.s.close()
+            link = None
+        # RESET restores the firmware default. A transient timeout can also
+        # leave the device running at the negotiated speed.
+        candidate = Link(port)
+        try:
+            try:
+                hello = candidate.call(1)
+            except TimeoutError:
+                candidate.s.baudrate = rate
+                hello = candidate.call(1)
+            if not hello.startswith(b"rcaUSB"):
+                raise RuntimeError("Ожидалась прошивка RCA")
+            if candidate.s.baudrate != rate:
+                candidate.speed(rate)
+            candidate.active_rate = rate
+            if hello.startswith(b"rcaUSB 0.3"):
+                candidate.call(25, b"\x01")
+            link = candidate
+        except BaseException:
+            candidate.s.close()
+            raise
+
     try:
-        if not link.call(1).startswith(b"rcaUSB"):
-            raise RuntimeError("Ожидалась прошивка RCA")
-        link.speed(2000000 if reviewing else 1000000)
         with path.open("x", encoding="utf-8", newline="") as f:
             log = csv.writer(f)
             log.writerow(["time", "test", "name", "event", "data"])
@@ -177,31 +203,65 @@ def main(port, reviewing=False):
 
             print("Журнал", path.resolve())
             n = 1
+            failures = 0
             while True:
-                print(
-                    f"\n{n:02d}/{len(cards)}  {cards[n-1][0]}   •   Вывод на телевизор…"
-                )
-                (review if reviewing else show)(link, n)
-                record("shown", link.call(24).decode())
-                print("ГОТОВО   ", cards[n - 1][1])
-                print("Enter → дальше   - → назад   номер → перейти   q → выход")
-                print(
-                    "Можно написать комментарий и нажать Enter для сохранения и перехода."
-                )
-                if n >= (3 if reviewing else 11):
-                    i = 1
-                    start = time.monotonic()
-                    while not select.select(
-                        [sys.stdin],
-                        [],
-                        [],
-                        max(0, start + i / (10 if n == 11 else 15) - time.monotonic()),
-                    )[0]:
-                        frame(link, motion(n, i, reviewing), SIZE, raw=True)
-                        i += 1
-                line = sys.stdin.readline()
-                cmd = line.strip()
-                record("end", link.call(24).decode())
+                try:
+                    if link is None:
+                        connect()
+                    print(
+                        f"\n{n:02d}/{len(cards)}  {cards[n-1][0]}   •   Вывод на телевизор…"
+                    )
+                    (review if reviewing else show)(link, n)
+                    record("shown", link.call(24).decode())
+                    print("ГОТОВО   ", cards[n - 1][1])
+                    print("Enter → дальше   - → назад   номер → перейти   q → выход")
+                    print(
+                        "Можно написать комментарий и нажать Enter для сохранения и перехода."
+                    )
+                    if n >= (3 if reviewing else 11):
+                        i = 1
+                        start = time.monotonic()
+                        while not select.select(
+                            [sys.stdin],
+                            [],
+                            [],
+                            max(
+                                0,
+                                start + i / (10 if n == 11 else 15) - time.monotonic(),
+                            ),
+                        )[0]:
+                            frame(link, motion(n, i, reviewing), SIZE, raw=True)
+                            i += 1
+                    line = sys.stdin.readline()
+                    cmd = line.strip()
+                    if (
+                        cmd
+                        and cmd.lower() not in ("q", "й", "-")
+                        and cmd not in map(str, range(1, len(cards) + 1))
+                    ):
+                        record("comment", cmd)
+                    record("end", link.call(24).decode())
+                    failures = 0
+                except (OSError, serial.SerialException) as exc:
+                    record("connection_error", str(exc))
+                    if link is not None:
+                        link.s.close()
+                        link = None
+                    failures += 1
+                    if failures > 1:
+                        print(
+                            "Нет связи с платой. После подключения нажми Enter, q — выход."
+                        )
+                        answer = sys.stdin.readline()
+                        if not answer or answer.strip().lower() in ("q", "й"):
+                            break
+                        failures = 0
+                    else:
+                        print(
+                            "Связь прервалась. Переподключаю и повторяю текущий тест…"
+                        )
+                        time.sleep(0.6)
+                    continue
                 if not line or cmd.lower() in ("q", "й"):
                     break
                 if cmd == "-":
@@ -209,14 +269,16 @@ def main(port, reviewing=False):
                 elif cmd in map(str, range(1, len(cards) + 1)):
                     n = int(cmd)
                 else:
-                    if cmd:
-                        record("comment", cmd)
                     if n == len(cards):
                         break
                     n += 1
             print("Готово. Журнал", path.resolve())
     finally:
-        link.close()
+        if link is not None:
+            try:
+                link.close()
+            except (OSError, serial.SerialException):
+                print("Порт закрыт. После RESET плата работает на 115200.")
 
 
 if __name__ == "__main__":
