@@ -4,33 +4,54 @@
 #include <SPI.h>
 static_assert(F_CPU == 160000000L, "timings require 160MHz");
 int W = 256, H = 144;
+// Raster id 576 selects 625-half-line interlaced fields.
 static volatile int raster = 256;
 static volatile int requested = 256;
-void selectRaster(int width) {
-  if (width == raster) return;
-  requested = width;
-  while (raster != width) {}
-  W = width;
-  H = width == 256 ? 144 : 288;
-  resetTextGrid();
-}
+static volatile unsigned parity = 0;
 alignas(4) static Page pages[2];
 Page *volatile frontPage = &pages[0];
 Page *drawPage = &pages[0];
 static Page *volatile pending = nullptr;
-void cancelFrame() { drawPage = frontPage; }
+static volatile bool waitPair = false;
+static bool inPlaceOpen = false;
+void selectRaster(int width, bool interlace) {
+  const int next = interlace ? 576 : width;
+  if (next == raster) return;
+  requested = next;
+  while (raster != next) {}
+  W = width;
+  H = interlace ? 576 : width == 256 ? 144 : 288;
+  drawPage = frontPage;
+  resetTextGrid();
+}
+uint8_t *drawRow(int y) {
+  return H == 576 ? pages[y/288][y%288] : (*drawPage)[y];
+}
+const uint8_t *visibleRow(int y) {
+  return H == 576 ? pages[y/288][y%288] : (*frontPage)[y];
+}
+void clearDraw(uint8_t value) {
+  for (int y=0;y<H;y++) memset(drawRow(y),value,MaxW/8);
+}
+bool frameOpen() {return H==576 ? inPlaceOpen : drawPage!=frontPage;}
+void cancelFrame() { drawPage = frontPage; inPlaceOpen=false; }
 void beginFrame() {
+  if (H==576) {inPlaceOpen=true;return;}
   Page *src = frontPage;
   drawPage = src == &pages[0] ? &pages[1] : &pages[0];
   memcpy(drawPage, src, H * sizeof((*src)[0]));
 }
 bool endFrame() {
-  if (drawPage == frontPage)
-    return false;
+  if (!frameOpen()) return false;
   asm volatile("memw" ::: "memory");
+  if (H==576) {
+    inPlaceOpen=false;
+    waitPair=true;
+    while (waitPair) {}
+    return true;
+  }
   pending = drawPage;
-  while (pending) {
-  } // Timer1 publishes at the next field boundary, before ACK.
+  while (pending) {}
   return true;
 }
 volatile uint32_t scans, late, activeLines, missing, worst;
@@ -46,22 +67,24 @@ static inline __attribute__((always_inline)) void untilCycle(uint32_t start,
   while (uint32_t(cycles() - start) < ticks) {
   }
 }
-// 624 half-lines per progressive field. HSPI shifts independently during the
-// second half.
+// 624 half-lines progressive or 625 half-lines per interlaced field.
 static void IRAM_ATTR pulse() {
   const uint32_t start = cycles();
   const int n = halfLine;
-  if (++halfLine == 624) {
+  const int current = raster;
+  const bool interlace = current==576;
+  const unsigned field = parity;
+  if (++halfLine == (interlace?625:624)) {
     halfLine = 0;
-    if (pending) {
-      frontPage = pending;
-      pending = nullptr;
-    }
+    parity = interlace ? (field^1) : 0;
+    if (pending) {frontPage=pending;pending=nullptr;}
+    if (!parity) waitPair=false;
     if (raster != requested) {
       const int next = requested;
-      const int div = next > 512 ? 6 : next == 512 ? 8 : 16;
+      const int div = next == 256 ? 16 : 8;
       SPI1CLK = ((div-1)<<12) | ((div/2-1)<<6) | (div-1);
-      SPI1U1 = (next > 512 ? 319u : next == 512 ? 511u : 256u) << SPILMOSI;
+      SPI1U1 = (next == 256 ? 256u : 511u) << SPILMOSI;
+      parity=0;
       raster = next;
     }
     scans++;
@@ -82,45 +105,29 @@ static void IRAM_ATTR pulse() {
     GPOS = 1 << 5;
     return;
   }
-  if (n & 1) {
-    if (n >= 41 && n < 617) {
-      if (raster > 512) {
-        // First 320 bits finish about 34.4 us after H-sync.
-        // Load the tail only after HSPI is idle; bound wait to 8 us.
-        while ((SPI1CMD & SPIBUSY) && uint32_t(cycles()-start)<1280) {}
-        if (SPI1CMD & SPIBUSY) { missing++; return; }
-        const uint32_t *row = (const uint32_t *)(*frontPage)[(n-41)>>1];
-        volatile uint32_t *fifo = &SPI1W0;
-        const int words = (raster-320)/32;
-        for (int k=0;k<words-1;k++) fifo[k]=row[10+k];
-        fifo[words-1]=row[10+words-1]&0xfeffffffu;
-        SPI1U1 = (raster-321u) << SPILMOSI;
-        SPI1CMD = SPIBUSY;
-      } else if (!(SPI1CMD & SPIBUSY)) missing++;
-    }
+  // Alternate line phase every 625 half-lines; physical H sync stays
+  // on the global 64-us grid outside the vertical equalization interval.
+  const int first = 40 + (interlace ? field : 0);
+  const bool visible = n >= first && n < first+576;
+  if ((n & 1) != (interlace ? field : 0)) {
+    if (visible && !(SPI1CMD & SPIBUSY)) missing++;
     return;
   }
   GPOC = 1 << 5;
   uint32_t edge = cycles();
-  const bool visible = n >= 40 && n < 616;
   bool busy = SPI1CMD & SPIBUSY;
   if (visible && !busy) {
-    const bool hd = raster != 256;
-    const uint32_t *row =
-        (const uint32_t *)(*frontPage)[(n - 40) >> (hd ? 1 : 2)];
+    const bool hd = current != 256;
+    int y = interlace ? (n-first)+field : (n-first) >> (hd ? 1 : 2);
+    const uint32_t *row = interlace ?
+      (const uint32_t *)pages[y/288][y%288] :
+      (const uint32_t *)(*frontPage)[y];
     volatile uint32_t *fifo = &SPI1W0;
-    for (int k = 0; k < 8; k++)
-      fifo[k] = row[k];
-    if (raster > 512) {
-      for (int k=8;k<10;k++) fifo[k]=row[k];
-      SPI1U1 = 319u << SPILMOSI;
-    } else if (hd) {
-      for (int k = 8; k < 15; k++)
-        fifo[k] = row[k];
-      // 16 FIFO words are full. Return MOSI to black on the final bit.
-      fifo[15] = row[15] & 0xfeffffffu;
-    } else
-      fifo[8] = 0;
+    for (int k=0;k<8;k++) fifo[k]=row[k];
+    if (hd) {
+      for (int k=8;k<15;k++) fifo[k]=row[k];
+      fifo[15]=row[15]&0xfeffffffu;
+    } else fifo[8]=0;
   }
   untilCycle(edge, 744);
   GPOS = 1 << 5;
@@ -190,7 +197,7 @@ void setup() {
       dot(x, y, frame || bars || grid || ramp);
     }
   label(12, "ESP8266 RCA READY");
-  label(26, "256x144 CVBS 50Hz v0.4");
+  label(26, "256x144 CVBS 50Hz v0.7");
   startCVBS();
 }
 void pollUart();

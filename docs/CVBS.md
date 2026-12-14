@@ -77,3 +77,27 @@ All tokens and bounds validated before writing. Decoder writes
 directly to back page, no extra full-frame buffer; repeat and
 literal copies are idempotent on packet retries. Frame is published
 at the field boundary. CRC16 uses two nibble lookups per byte.
+
+## 0.7.0: experimental 512×576 interlaced output
+
+MODE 12 accepts native MONO1 512×576; HELLO advertises 512x576i.
+The same 36864-byte allocation is used as a single 576-row frame
+rather than two progressive 288-row pages. Progressive modes retain
+double buffering. The interlaced mode alternates even and odd rows,
+625 half-lines per field, nominal 50 fields/s and 25 field pairs/s.
+Each line remains one 512-bit HSPI burst at 10 MHz with last bit
+forced black. No central refill gap. No claim of certified PAL
+compliance or actual TV deinterlacing without optical verification.
+
+Interlaced BEGIN opens an in-place update and END waits for a field
+pair boundary. Unlike progressive mode, it is not an atomic page
+swap: partially updated imagery can be visible during transmission.
+Command 26/27 bounds and packet validation still apply. The mode
+supports native MONO1 only. Text and clear use logical row access.
+
+RAM 70444/81920 bytes; free heap 10024 bytes. Repeated switching
+between 512×288 and 512×576, 12 random/delta frames, all hashes
+matched. One host retry; zero UART CRC/overflow events. Static
+test pattern: 154 fields in 3.081 s, 44376 active line transfers,
+no growth in missed or jitter counters. TV compatibility, vertical
+detail, flicker and tearing require operator observation.

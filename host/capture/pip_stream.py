@@ -40,7 +40,7 @@ def bayer_tables(bayer):
 def mono_raster(data, bayer, size=SIZE, raster_width=None):
     """Apply Bayer and center 4:3 pixels in the native 16:9 raster."""
     w, h = size
-    assert size in ((192, 144), (384, 288), (480, 288)) and len(data) == w*h
+    assert size in ((192, 144), (384, 288), (480, 288), (384, 576)) and len(data) == w*h
     out_w = raster_width or h * 16 // 9
     left = (out_w - w) // 2
     tables = bayer_tables(bayer)
@@ -71,7 +71,7 @@ def main():
     p.add_argument("--baud", type=int, default=2000000)
     p.add_argument("--dither", type=int, choices=(0, 2, 4, 8), default=4)
     p.add_argument("--dither-location", choices=("esp", "host"), default="host")
-    p.add_argument("--resolution", choices=("256x144", "512x288", "640x288"), default="512x288")
+    p.add_argument("--resolution", choices=("256x144", "512x288", "640x288", "512x576"), default="512x288")
     p.add_argument("--delta", choices=("adaptive","rect","compressed"), default="adaptive")
     p.add_argument("--fps", type=float, default=25)
     p.add_argument("--dashboard", action="store_true", help="live FPS counter in Terminal")
@@ -83,13 +83,15 @@ def main():
         raise RuntimeError("expected CH340 port not found")
     high = args.resolution != "256x144"
     wide = args.resolution == "640x288"
-    input_size = (480,288) if wide else (384,288) if high else SIZE
-    raster_size = (640,288) if wide else (512,288) if high else (256,144)
-    if wide and args.dither_location != "host":
-        p.error("640x288 requires host MONO1")
-    nbytes = input_size[0] * input_size[1]
+    interlace = args.resolution == "512x576"
+    input_size = (384,576) if interlace else (480,288) if wide else (384,288) if high else SIZE
+    raster_size = (512,576) if interlace else (640,288) if wide else (512,288) if high else (256,144)
+    if (wide or interlace) and args.dither_location != "host":
+        p.error("experimental high modes require host MONO1")
+    capture_size = (768,576) if interlace else input_size
+    nbytes = capture_size[0] * capture_size[1]
     process = subprocess.Popen([str(ROOT / "logs/pip"), args.title, "0",
-                                "wide" if wide else "hires" if high else "low"], stdout=subprocess.PIPE)
+                                "interlace" if interlace else "wide" if wide else "hires" if high else "low"], stdout=subprocess.PIPE)
     condition = threading.Condition()
     latest = [0, None]
     ended = False
@@ -101,6 +103,8 @@ def main():
                 data = process.stdout.read(nbytes)
                 if len(data) != nbytes:
                     break
+                if interlace:
+                    data = Image.frombytes("L",capture_size,data).resize(input_size,Image.Resampling.LANCZOS).tobytes()
                 with condition:
                     latest[:] = [latest[0] + 1, data]
                     condition.notify()
@@ -153,6 +157,8 @@ def main():
         print(hello, flush=True)
         if wide and "640x288" not in hello:
             raise RuntimeError("firmware does not advertise 640x288")
+        if interlace and "512x576i" not in hello:
+            raise RuntimeError("firmware does not advertise 512x576i")
         on_host = args.dither_location == "host"
         compressed = on_host and args.delta != "rect" and "delta27" in hello
         adaptive = on_host and args.delta == "adaptive" and "delta26" in hello

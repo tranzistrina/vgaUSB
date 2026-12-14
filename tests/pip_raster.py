@@ -19,7 +19,7 @@ def reference(data, size, bayer, raster):
                 out[y*stride+pos//8] |= 128>>(pos%8)
     return bytes(out)
 
-for w,h,raster in ((192,144,256),(384,288,512),(480,288,640)):
+for w,h,raster in ((192,144,256),(384,288,512),(480,288,640),(384,576,512)):
     stride = raster//8
     side = (stride-w//8)//2
     black = bytes(stride*h)
@@ -32,4 +32,4 @@ for w,h,raster in ((192,144,256),(384,288,512),(480,288,640)):
         gray = mono_raster(bytes([128])*(w*h),n,(w,h),raster)
         assert sum(v.bit_count() for v in gray) == (w*h if n==0 else w*h//2)
     assert raster_hash(black) == f"{2166136261 * pow(16777619, len(black), 2**32) % 2**32:08x}"
-print("PiP 256x144 / 512x288 / 640x288: random reference, sidebars and half-tone OK")
+print("PiP 256x144 / 512x288 / 640x288 / 512x576: random reference, sidebars and half-tone OK")

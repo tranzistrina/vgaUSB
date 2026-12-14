@@ -52,6 +52,7 @@ final class Capture:NSObject, SCStreamOutput, SCStreamDelegate {
         if args.count>2 {limit=Int(args[2]) ?? 0}
         if args.count>3 && args[3]=="hires" {width=384; height=288}
         if args.count>3 && args[3]=="wide" {width=480; height=288}
+        if args.count>3 && args[3]=="interlace" {width=768; height=576}
         guard CGPreflightScreenCaptureAccess() else {log("Screen Recording permission required for Terminal");exit(2)}
         let content=try await SCShareableContent.excludingDesktopWindows(true,onScreenWindowsOnly:true)
         let candidates=content.windows.filter{ w in

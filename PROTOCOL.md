@@ -48,3 +48,7 @@ and capability detection (delta26).
 RCA 0.6.0 adds command 27 (compressed native MONO1 skip/literal/repeat)
 within BEGIN/END. See docs/CVBS.md. Maximum advertised raster returns
 to 512×288; delta26 remains supported.
+
+RCA 0.7.0 advertises 512x576i. MODE 12 accepts 512×576 native MONO1.
+In that mode BEGIN/END updates a single buffer, with END synchronized
+to the field-pair boundary, not atomic presentation. See docs/CVBS.md.

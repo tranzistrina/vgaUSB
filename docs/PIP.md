@@ -128,3 +128,28 @@ after each frame: adaptive delta26 92159 bytes, 2.413 s, 16.57 FPS;
 delta27 97421 bytes, 1.506 s, 26.56 FPS. Both zero host retries and
 every frame matched. New format can send slightly more bytes but
 needs fewer packets and less encoding/processing time.
+
+## 0.7.0: interlaced high-resolution experiment
+
+```sh
+./RCA-PiP.command --resolution 512x576 --dashboard
+```
+
+Captures the 4:3 window at 768×576 then resamples horizontally
+to 384×576 and adds 64 black columns each side. The logical pixels
+are anamorphic on a 16:9 screen; do not assume square pixels.
+This does not create source detail absent from the small PiP window.
+One SPI transfer per line; 50 fields/s, up to 25 full field pairs/s.
+Single framebuffer; moving content can tear. Use the existing
+`--resolution 512x288` for the progressive double-buffered mode.
+
+15-second live test: 363 captured, 334 acknowledged, 22.24 FPS,
+602600 TX bytes, zero host retries/CRC/overflow. First frame hash
+3fe744a9 matched. Missed/jitter counters unchanged across test.
+These are transport/ISR measurements, not optical verification.
+For a static resolution chart (changes the displayed image):
+```sh
+PYTHONPATH=host .venv/bin/python tests/interlace.py /dev/cu.usbserial-1110
+```
+Stop the existing sender first. The chart contains horizontal and
+vertical 1–4 pixel lines; thin horizontal lines may flicker.

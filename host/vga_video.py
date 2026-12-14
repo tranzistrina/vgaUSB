@@ -15,13 +15,14 @@ def run(a):
     done = threading.Event()
     ready = threading.Event()
     start = time.monotonic()
+    decode_width = width*2 if (width,height)==(512,576) else width
     if a.source != ":desktop":
         fit = (
-            f"increase,crop={width}:{height}"
+            f"increase,crop={decode_width}:{height}"
             if a.crop
-            else f"decrease,pad={width}:{height}:(ow-iw)/2:(oh-ih)/2"
+            else f"decrease,pad={decode_width}:{height}:(ow-iw)/2:(oh-ih)/2"
         )
-        vf = f"fps={a.fps},scale={width}:{height}:force_original_aspect_ratio={fit}"
+        vf = f"fps={a.fps},scale={decode_width}:{height}:force_original_aspect_ratio={fit}"
         process = subprocess.Popen(
             [
                 "ffmpeg",
@@ -45,10 +46,10 @@ def run(a):
         try:
             while not done.is_set():
                 if process:
-                    data = process.stdout.read(width * height * 3)
-                    if len(data) != width * height * 3:
+                    data = process.stdout.read(decode_width * height * 3)
+                    if len(data) != decode_width * height * 3:
                         break
-                    im = Image.frombytes("RGB", (width, height), data)
+                    im = Image.frombytes("RGB", (decode_width, height), data)
                 else:
                     im = ImageGrab.grab(xdisplay="")
                 if done.wait(max(0, start + i / a.fps - time.monotonic())):

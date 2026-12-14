@@ -92,8 +92,8 @@ static void character(int c) {
   }
   if (y == H / cell) {
 #ifdef CVBS
-    memmove(*drawPage, (*drawPage)[cell], (H - cell) * sizeof((*drawPage)[0]));
-    memset((*drawPage)[H - cell], fillByte(bg), cell * sizeof((*drawPage)[0]));
+    for (int j=0;j<H-cell;j++) memcpy(drawRow(j),drawRow(j+cell),MaxW/8);
+    for (int j=H-cell;j<H;j++) memset(drawRow(j),fillByte(bg),MaxW/8);
 #else
     uint8_t *f = (uint8_t *)V::fbb;
     memmove(f, f + 4 * W, 116 * W);
@@ -120,7 +120,7 @@ static bool execute(int cmd, uint8_t *p, int n, char *out) {
   case 1:
   case 2:
 #ifdef CVBS
-    snprintf(out, 200, "rcaUSB 0.6.0 256x144 %dx288 delta26 delta27 gray5 CVBS PAL50 mono1 gray8 color4-luma rgb332-luma max=1024", MaxW);
+    snprintf(out, 200, "rcaUSB 0.7.0 256x144 %dx288 512x576i delta26 delta27 gray5 CVBS PAL50 mono1 gray8 color4-luma rgb332-luma max=1024", MaxW);
     return true;
   case 24:
     snprintf(out, 200,
@@ -162,7 +162,7 @@ static bool execute(int cmd, uint8_t *p, int n, char *out) {
     return false;
   case 8:
 #ifdef CVBS
-    memset((*drawPage), fillByte(bg), sizeof((*drawPage)));
+    clearDraw(fillByte(bg));
 #else
     memset((void *)V::fbb, bg * 17, W * 120);
 #endif

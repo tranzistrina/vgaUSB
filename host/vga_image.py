@@ -33,6 +33,7 @@ def options():
             "384x216",
             "512x288",
             "640x288",
+            "512x576",
         ],
         default="256x144",
     )
@@ -140,7 +141,12 @@ def setup(args):
 
 def convert(im, args):
     resize = ImageOps.fit if args.crop else ImageOps.pad
-    return pack(resize(im.convert("RGB"), dimensions(args)), args.mode)
+    size=dimensions(args)
+    if size==(512,576):
+        # PAL widescreen: sample an anamorphic raster rather than square pixels.
+        fitted=resize(im.convert("RGB"),(1024,576))
+        return pack(fitted.resize(size,Image.Resampling.LANCZOS),args.mode)
+    return pack(resize(im.convert("RGB"),size),args.mode)
 
 
 if __name__ == "__main__":

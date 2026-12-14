@@ -6,7 +6,7 @@ namespace {
 int mode = -1, width = 256, height = 144, scaleW = 256, scaleH = 144;
 int bright = 0, contrast = 128, dither = 0, invert = 0;
 uint16_t xpos[MaxW + 1];
-uint16_t ypos[MaxH + 1];
+uint16_t ypos[577];
 uint8_t ranks[64], lut[256], palette[16], scratch[1024];
 int read16(const uint8_t *p) { return p[0] + 256 * p[1]; }
 int level(int a) {
@@ -66,7 +66,7 @@ bool blit(uint8_t *p, int n) {
   if (mode == 0 && width == W && height == H && !(x % 8) && !(w % 8) &&
       !invert) {
     for (int j = 0; j < h; j++)
-      memcpy(&(*drawPage)[y + j][x / 8], p + j * stride, stride);
+      memcpy(drawRow(y+j)+x/8, p + j * stride, stride);
     return true;
   }
   for (int j = 0; j < h; j++)
@@ -102,11 +102,11 @@ bool video(int cmd, uint8_t *p, int n, char *out) {
     if (n != 5 || p[0] > 4)
       return false;
     int w = read16(p + 1), h = read16(p + 3);
-    if (w < 128 || h < 72 || w > MaxW || h > MaxH ||
+    if (w < 128 || h < 72 || w > MaxW || h > 576 || (h>MaxH && (w!=512 || h!=576 || p[0]!=0)) ||
         (p[0] == 4 && (w != 256 || h != 144)))
       return false;
     cancelFrame();
-    selectRaster(w > 512 ? MaxW : (w > 256 || h > 144 || p[0] == 4) ? 512 : 256);
+    selectRaster((w > 256 || h > 144 || p[0] == 4) ? 512 : 256, h==576);
     width = w;
     height = h;
     mode = *p;
@@ -119,7 +119,7 @@ bool video(int cmd, uint8_t *p, int n, char *out) {
     for (int i = 0; i < 16; i++)
       palette[i] = i;
     refresh();
-    memset((*drawPage), 0, sizeof((*drawPage)));
+    clearDraw(0);
     return true;
   }
   case 13:
@@ -153,7 +153,7 @@ bool video(int cmd, uint8_t *p, int n, char *out) {
     return blit(p, n);
   case 26: {
     if (mode != 0 || width != W || height != H || invert ||
-        drawPage == frontPage || !n) return false;
+        !frameOpen() || !n) return false;
     const unsigned stride=W/8, total=stride*H;
     // Records: LE offset, u8 count, count literal bytes.
     for (int pass=0; pass<2; ++pass) {
@@ -166,7 +166,7 @@ bool video(int cmd, uint8_t *p, int n, char *out) {
           while (count) {
             unsigned row=offset/stride, col=offset%stride;
             unsigned chunk=std::min(count,stride-col);
-            memcpy((*drawPage)[row]+col,p+pos,chunk);
+            memcpy(drawRow(row)+col,p+pos,chunk);
             offset+=chunk; pos+=chunk; count-=chunk;
           }
         } else pos+=count;
@@ -178,7 +178,7 @@ bool video(int cmd, uint8_t *p, int n, char *out) {
     // Compressed replacement stream: skip, literal, repeat. No XOR writes,
     // so retransmitting a packet cannot invert data a second time.
     if (mode != 0 || width != W || height != H || invert ||
-        drawPage == frontPage || n < 3) return false;
+        !frameOpen() || n < 3) return false;
     const unsigned stride=W/8, total=stride*H;
     for (int pass=0; pass<2; ++pass) {
       unsigned offset=read16(p); int pos=2;
@@ -192,8 +192,8 @@ bool video(int cmd, uint8_t *p, int n, char *out) {
           while (left) {
             unsigned row=at/stride,col=at%stride;
             unsigned chunk=std::min(left,stride-col);
-            if (kind==1) memcpy((*drawPage)[row]+col,p+src,chunk);
-            else memset((*drawPage)[row]+col,p[pos],chunk);
+            if (kind==1) memcpy(drawRow(row)+col,p+src,chunk);
+            else memset(drawRow(row)+col,p[pos],chunk);
             at+=chunk; src+=chunk; left-=chunk;
           }
         }
@@ -213,7 +213,7 @@ bool video(int cmd, uint8_t *p, int n, char *out) {
     uint32_t hash = 2166136261u;
     for (int j = 0; j < H; j++)
       for (int i = 0; i < W / 8; i++)
-        hash = (hash ^ (*frontPage)[j][i]) * 16777619u;
+        hash = (hash ^ visibleRow(j)[i]) * 16777619u;
     sprintf(out, "%08x", hash);
     return true;
   }
