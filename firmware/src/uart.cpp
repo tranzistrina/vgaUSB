@@ -81,22 +81,22 @@ static void character(int c) {
     y--;
   }
 }
-static uint32_t pending;
+static uint32_t pending, changed;
 static bool execute(int cmd, uint8_t *p, int n, char *out) {
   switch (cmd) {
   case 1:
   case 2:
-    sprintf(out, "vgaUSB 0.1.0 %dx240 max=1024", W);
+    snprintf(out, 200, "vgaUSB 0.1.0 %dx240 max=1024", W);
     return true;
   case 3:
   case 4:
-    sprintf(out,
-            "ms=%u cpu=%u heap=%u max=%u frag=%u reset=%u ok=%u crc=%u "
-            "overflow=%u rx=%u dup=%u frames=%u xy=%d,%d",
-            (unsigned)millis(), ESP.getCpuFreqMHz(), ESP.getFreeHeap(),
-            ESP.getMaxFreeBlockSize(), ESP.getHeapFragmentation(),
-            ESP.getResetInfoPtr()->reason, good, errors, overflows, rx, dups,
-            frames, x, y);
+    snprintf(out, 200,
+             "ms=%u cpu=%u heap=%u max=%u frag=%u reset=%u ok=%u crc=%u "
+             "overflow=%u rx=%u dup=%u frames=%u xy=%d,%d",
+             (unsigned)millis(), ESP.getCpuFreqMHz(), ESP.getFreeHeap(),
+             ESP.getMaxFreeBlockSize(), ESP.getHeapFragmentation(),
+             ESP.getResetInfoPtr()->reason, good, errors, overflows, rx, dups,
+             frames, x, y);
     return true;
   case 5:
     return true;
@@ -163,6 +163,7 @@ static void dispatch() {
     transmit();
     return;
   }
+  changed = 0;
   last = seq;
   check = sum;
   char *out = (char *)reply + 6;
@@ -189,10 +190,16 @@ static void dispatch() {
     }
     delayMicroseconds(250);
     U0D = (80000000u + pending / 2) / pending;
+    changed = millis();
     pending = 0;
   }
 }
 void IRAM_ATTR pollUart() {
+  if (changed && millis() - changed > 1300) {
+    U0D = 694;
+    changed = 0;
+    sizeReply = 0;
+  }
   if (U0IR & 16) {
     overflows++;
     U0IC = 16;

@@ -52,7 +52,14 @@ void loop() {
 #else
 void pollUart();
 void loop() {
-  for (int i = 0; i < 4096; i++)
-    pollUart();
+  uint32_t last = millis();
+  for (;;) {
+    for (int i = 0; i < 4096; i++)
+      pollUart();
+    if (millis() - last > 250) {
+      ESP.wdtFeed();
+      last = millis();
+    }
+  }
 }
 #endif

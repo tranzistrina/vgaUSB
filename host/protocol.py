@@ -1,3 +1,4 @@
+import sys, termios
 import binascii
 import struct
 import time
@@ -35,8 +36,11 @@ class Link:
         self.retries = self.bad = self.sent = 0
         self.s = serial.Serial(None, baud, timeout=.35, write_timeout=1, exclusive=True)
         self.s.port = port
-        self.s.dtr = self.s.rts = False
+        self.s.dtr = self.s.rts = sys.platform == "darwin"
         self.s.open()
+        attrs = termios.tcgetattr(self.s)
+        attrs[2] &= ~termios.HUPCL
+        termios.tcsetattr(self.s, termios.TCSANOW, attrs)
         self.s.reset_input_buffer()
 
     def call(self, cmd, data=b''):
