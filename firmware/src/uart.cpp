@@ -103,8 +103,8 @@ static bool execute(int cmd, uint8_t *p, int n, char *out) {
     return true;
   case 24:
     snprintf(out, 200,
-             "scans=%u active=%u missed=%u jitter1us=%u peakCycles=%u clk=%08x",
-             scans, activeLines, missing, late, worst, (unsigned)SPI1CLK);
+             "scans=%u active=%u missed=%u jitter1us=%u peakCycles=%u clk=%08x u=%08x u1=%08x mux=%08x",
+             scans, activeLines, missing, late, worst, (unsigned)SPI1CLK, (unsigned)SPI1U,(unsigned)SPI1U1,(unsigned)GPMUX);
 #else
     snprintf(out, 200, "vgaUSB 0.1.0 %dx240 max=1024", W);
 #endif

@@ -1,6 +1,7 @@
 #include "cvbs.h"
 #include "font.h"
 #include <ESP8266WiFi.h>
+#include <SPI.h>
 static_assert(F_CPU == 160000000L, "timings require 160MHz");
 alignas(4) uint8_t screen[H][W / 8];
 volatile uint32_t scans, late, activeLines, missing, worst;
@@ -72,7 +73,7 @@ static void IRAM_ATTR pulse() {
 void startCVBS() {
   pinMode(D1, OUTPUT);
   digitalWrite(D1, HIGH);
-  pinMode(D7, SPECIAL);
+  SPI.begin(); SPI.setFrequency(5000000); SPI.setBitOrder(MSBFIRST);
   GPMUX &= ~(1 << 9);
   SPI1CLK = (15 << 12) | (7 << 6) | 15;
   SPI1C = 0;
