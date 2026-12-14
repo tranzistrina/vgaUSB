@@ -174,6 +174,36 @@ bool video(int cmd, uint8_t *p, int n, char *out) {
     }
     return true;
   }
+  case 27: {
+    // Compressed replacement stream: skip, literal, repeat. No XOR writes,
+    // so retransmitting a packet cannot invert data a second time.
+    if (mode != 0 || width != W || height != H || invert ||
+        drawPage == frontPage || n < 3) return false;
+    const unsigned stride=W/8, total=stride*H;
+    for (int pass=0; pass<2; ++pass) {
+      unsigned offset=read16(p); int pos=2;
+      while (pos<n) {
+        unsigned op=p[pos++], count=(op&63)+1, kind=op>>6;
+        if (kind==3 || offset+count>total ||
+            (kind==1 && count>unsigned(n-pos)) ||
+            (kind==2 && pos>=n)) return false;
+        if (pass && kind) {
+          unsigned left=count, at=offset, src=pos;
+          while (left) {
+            unsigned row=at/stride,col=at%stride;
+            unsigned chunk=std::min(left,stride-col);
+            if (kind==1) memcpy((*drawPage)[row]+col,p+src,chunk);
+            else memset((*drawPage)[row]+col,p[pos],chunk);
+            at+=chunk; src+=chunk; left-=chunk;
+          }
+        }
+        offset+=count;
+        if (kind==1) pos+=count;
+        else if (kind==2) pos++;
+      }
+    }
+    return true;
+  }
   case 18:
     if (n)
       return false;

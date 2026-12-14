@@ -15,7 +15,7 @@ def check(buf):
 
 l = Link(sys.argv[1], 2000000)
 try:
-    assert l.call(1).startswith((b"rcaUSB 0.4",b"rcaUSB 0.5"))
+    assert l.call(1).startswith((b"rcaUSB 0.4",b"rcaUSB 0.5",b"rcaUSB 0.6"))
     for size in [(256, 144), (512, 288), (256, 144), (512, 288)]:
         configure(l, "mono1", size)
         data = random.Random(8266).randbytes(size[0] * size[1] // 8)

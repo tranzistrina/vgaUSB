@@ -57,3 +57,23 @@ delta. Repeated BEGIN starts again from the visible page.
 Host chooses between byte patches and existing RLE rectangles based
 on estimated escaped wire bytes plus ACK costs. Every 30th live
 frame is a keyframe; unchanged frames are skipped. No lossy delta.
+
+## 0.6.0: single-burst output and compressed delta decoding
+
+Optical feedback on 640×288: black vertical stripe at the two HSPI
+bursts' boundary. Default firmware returns to native 512×288, one
+continuous SPI burst at 10 MHz per line. The 640 experiment is
+retained in Git (1b84c43) and local releases/rca_0.5.0.bin, not
+advertised by the 0.6.0 firmware. RAM 69860/81920 bytes; free heap
+10608 bytes measured. Command 26 remains available.
+
+Command 27: native MONO1, BEGIN/END, no inversion. Payload starts
+with little-endian u16 offset into the packed active raster.
+The following tokens are u8 op with high two bits indicating type
+and lower six bits encoding count minus one (1..64).
+00 skip: preserve bytes; 01 literal: count following bytes;
+10 repeat: one following byte repeated count times; 11 invalid.
+All tokens and bounds validated before writing. Decoder writes
+directly to back page, no extra full-frame buffer; repeat and
+literal copies are idempotent on packet retries. Frame is published
+at the field boundary. CRC16 uses two nibble lookups per byte.

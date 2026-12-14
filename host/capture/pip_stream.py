@@ -1,5 +1,6 @@
 """Stream one macOS PiP window to RCA; select ESP or host Bayer dithering."""
 import argparse
+from collections import deque
 from functools import lru_cache
 from PIL import Image
 from pathlib import Path
@@ -11,7 +12,7 @@ import time
 ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / "host"))
 from protocol import Link
-from delta import send_native
+from delta import send_native, send_compressed
 from vga_image import configure, frame
 from serial.tools.list_ports import comports
 
@@ -69,10 +70,11 @@ def main():
     p.add_argument("--port", default="/dev/cu.usbserial-1110")
     p.add_argument("--baud", type=int, default=2000000)
     p.add_argument("--dither", type=int, choices=(0, 2, 4, 8), default=4)
-    p.add_argument("--dither-location", choices=("esp", "host"), default="esp")
-    p.add_argument("--resolution", choices=("256x144", "512x288", "640x288"), default="256x144")
-    p.add_argument("--delta", choices=("adaptive","rect"), default="adaptive")
-    p.add_argument("--fps", type=float, default=15)
+    p.add_argument("--dither-location", choices=("esp", "host"), default="host")
+    p.add_argument("--resolution", choices=("256x144", "512x288", "640x288"), default="512x288")
+    p.add_argument("--delta", choices=("adaptive","rect","compressed"), default="adaptive")
+    p.add_argument("--fps", type=float, default=25)
+    p.add_argument("--dashboard", action="store_true", help="live FPS counter in Terminal")
     p.add_argument("--seconds", type=float, default=0, help="0 = until Ctrl+C/window closes")
     args = p.parse_args()
     if not args.title.strip() or not 0 < args.fps <= 25 or args.seconds < 0:
@@ -111,7 +113,31 @@ def main():
     reader.start()
     link = None
     count = distinct = index = 0
-    patch_count = rect_count = 0
+    patch_count = rect_count = compressed_count = 0
+    ack_times = deque()
+    last_report = 0.0
+
+    def report():
+        nonlocal last_report
+        now = time.monotonic()
+        elapsed = max(now-start,.001)
+        while ack_times and now-ack_times[0]>2:
+            ack_times.popleft()
+        live_fps = len(ack_times)/min(2,elapsed)
+        if args.dashboard:
+            if now-last_report<0.25:
+                return
+            last_report=now
+            msg = (f"RCA {args.resolution} | FPS: {live_fps:5.1f} | AVG: {count/elapsed:5.1f} "
+                   f"| ACK: {count} | CAP: {latest[0]} | retries: {link.retries}")
+            if sys.stdout.isatty():
+                print("\r\x1b[2K"+msg,end="",flush=True)
+                print(f"\x1b]0;RCA {args.resolution} - {live_fps:.1f} FPS\x07",end="",flush=True)
+            else:
+                print(msg,flush=True)
+        else:
+            print(f"FPS NOW={live_fps:5.1f} | AVG={count/elapsed:5.1f} | {args.resolution} | captured={index} ack={count} changed={distinct} fps={count/elapsed:.2f} retries={link.retries} patches={patch_count} compressed={compressed_count} wire={link.sent}",flush=True)
+
     prev = previous_wire = None
     start = time.monotonic()
     next_send = start
@@ -128,7 +154,10 @@ def main():
         if wide and "640x288" not in hello:
             raise RuntimeError("firmware does not advertise 640x288")
         on_host = args.dither_location == "host"
+        compressed = on_host and args.delta != "rect" and "delta27" in hello
         adaptive = on_host and args.delta == "adaptive" and "delta26" in hello
+        if args.delta == "compressed" and not compressed:
+            raise RuntimeError("firmware does not advertise delta27")
         size = raster_size if on_host else input_size
         configure(link, "mono1" if on_host else "gray8", size,
                   "off" if on_host or not args.dither else "bayer" + str(args.dither))
@@ -141,6 +170,7 @@ def main():
                 if latest[0] == index:
                     if ended:
                         break
+                    if args.dashboard: report()
                     continue
                 i, data = latest
             if time.monotonic() < next_send:
@@ -149,14 +179,19 @@ def main():
                     i, data = latest
             index = i
             if data == prev:
+                if args.dashboard: report()
                 continue
             next_send = time.monotonic() + 1 / args.fps
             wire = mono_raster(data, args.dither, input_size, raster_size[0]) if on_host else data
             if count and wire == previous_wire:
                 prev = data
+                if args.dashboard: report()
                 continue
             base = None if count % 30 == 0 else previous_wire
-            if adaptive:
+            if compressed:
+                send_compressed(link, wire, size, base)
+                compressed_count += 1
+            elif adaptive:
                 kind = send_native(link, wire, size, base)
                 patch_count += kind == "patch"
                 rect_count += kind == "rect"
@@ -173,15 +208,16 @@ def main():
                 if actual != expected:
                     raise RuntimeError("framebuffer mismatch")
             prev = data
-            elapsed = time.monotonic() - start
-            print(f"captured={index} ack={count} changed={distinct} fps={count/max(elapsed,.001):.2f} retries={link.retries} patches={patch_count} wire={link.sent}", flush=True)
+            ack_times.append(time.monotonic())
+            report()
         if ended and process.wait(timeout=3) != 0:
             raise RuntimeError("PiP capture failed")
         if not count:
             raise RuntimeError("no frames acknowledged")
     except KeyboardInterrupt:
-        print("Stopped by user", flush=True)
+        print("\nStopped by user", flush=True)
     finally:
+        if args.dashboard: print(flush=True)
         if process.poll() is None:
             process.terminate()
             try:
@@ -195,7 +231,7 @@ def main():
                 print("video:", link.call(24).decode(), flush=True)
             finally:
                 link.close()
-        print(f"summary captured={latest[0]} ack={count} retries={link.retries if link else 0} patches={patch_count} rect={rect_count} wire={link.sent if link else 0}", flush=True)
+        print(f"summary captured={latest[0]} ack={count} retries={link.retries if link else 0} patches={patch_count} rect={rect_count} compressed={compressed_count} wire={link.sent if link else 0}", flush=True)
 
 
 if __name__ == "__main__":

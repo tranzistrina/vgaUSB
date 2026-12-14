@@ -44,3 +44,7 @@ Format 0 MONO1 MSB first, 1 GRAY8 linear byte, 2 COLOR4 high nibble first, 3 RGB
 RCA 0.5.0 adds command 26, native MONO1 byte patches within BEGIN/END,
 and an experimental 640×288 raster. See docs/CVBS.md for exact format
 and capability detection (delta26).
+
+RCA 0.6.0 adds command 27 (compressed native MONO1 skip/literal/repeat)
+within BEGIN/END. See docs/CVBS.md. Maximum advertised raster returns
+to 512×288; delta26 remains supported.

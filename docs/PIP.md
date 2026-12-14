@@ -98,3 +98,33 @@ old rectangles 148103 TX bytes / 3.181 s / 9.75 FPS;
 adaptive patches 30612 TX bytes / 0.843 s / 36.78 FPS.
 Both final hashes a2bac84a, no host retries. This is a sparse
 synthetic workload, not live video FPS. Wire saving 79.3%.
+
+## 0.6.0: clean 512×288, higher FPS and Terminal dashboard
+
+640×288 produced a visible black stripe at the SPI refill seam,
+as reported by the operator. Reverted to the single-burst 512×288
+raster, kept double buffering and added compressed skip/literal/repeat
+delta27. Defaults: 512×288, host dithering, 25 FPS cap, 2 Mbaud.
+Run:
+
+```sh
+./RCA-PiP.command --dashboard
+```
+
+Terminal title and a fixed status line show the rolling two-second
+rate of acknowledged changed frames and session average, not 50 Hz
+scan frequency. Unchanged frames are skipped. Ctrl+C stops playback.
+
+Real live 15-second tests, different video sections (not a paired
+codec benchmark): 0.5.0 at 512×288, 25 FPS cap: 245 ACK / 16.33 FPS;
+0.6.0 compressed: 336 ACK / 22.31 FPS, 363 captures, 773844 TX bytes,
+zero host retries/CRC/overflow. First frame hash a19d54f8 matched.
+Scan missed/jitter counters unchanged during compressed live run.
+The user reported the stripe on 640; optical verification of the
+restored mode and perceived smoothness is pending.
+
+Matched deterministic 40-frame board test including a hash readback
+after each frame: adaptive delta26 92159 bytes, 2.413 s, 16.57 FPS;
+delta27 97421 bytes, 1.506 s, 26.56 FPS. Both zero host retries and
+every frame matched. New format can send slightly more bytes but
+needs fewer packets and less encoding/processing time.

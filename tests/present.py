@@ -16,7 +16,7 @@ def digest(data):
 
 l = Link(sys.argv[1])
 try:
-    assert l.call(1).startswith((b"rcaUSB 0.3",b"rcaUSB 0.4",b"rcaUSB 0.5"))
+    assert l.call(1).startswith((b"rcaUSB 0.3",b"rcaUSB 0.4",b"rcaUSB 0.5",b"rcaUSB 0.6"))
     configure(l, "mono1", (256, 144))
     data = bytearray(4608)
     for x in (4, 8):

@@ -18,10 +18,11 @@ static bool escapeByte, drop;
 static uint16_t get16(const uint8_t *p) { return p[0] | (p[1] << 8); }
 static uint16_t crc(const uint8_t *p, int n) {
   uint16_t c = 65535;
+  static const uint16_t table[16] = {0x0000,0x1021,0x2042,0x3063,0x4084,0x50a5,0x60c6,0x70e7,0x8108,0x9129,0xa14a,0xb16b,0xc18c,0xd1ad,0xe1ce,0xf1ef};
   while (n--) {
     c ^= *p++ << 8;
-    for (int j = 0; j < 8; j++)
-      c = (c << 1) ^ ((c & 0x8000) ? 0x1021 : 0);
+    c = (c << 4) ^ table[c >> 12];
+    c = (c << 4) ^ table[c >> 12];
   }
   return c;
 }
@@ -119,7 +120,7 @@ static bool execute(int cmd, uint8_t *p, int n, char *out) {
   case 1:
   case 2:
 #ifdef CVBS
-    snprintf(out, 200, "rcaUSB 0.5.0 256x144 512x288 %dx288 delta26 gray5 CVBS PAL50 mono1 gray8 color4-luma rgb332-luma max=1024", MaxW);
+    snprintf(out, 200, "rcaUSB 0.6.0 256x144 %dx288 delta26 delta27 gray5 CVBS PAL50 mono1 gray8 color4-luma rgb332-luma max=1024", MaxW);
     return true;
   case 24:
     snprintf(out, 200,

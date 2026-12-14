@@ -1,7 +1,7 @@
 #pragma once
 #include <Arduino.h>
 #ifndef CVBS_MAX_W
-#define CVBS_MAX_W 640
+#define CVBS_MAX_W 512
 #endif
 constexpr int MaxW = CVBS_MAX_W, MaxH = 288;
 extern int W, H;
