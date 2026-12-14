@@ -8,7 +8,7 @@ cd vgaUSB
 python3 -m venv .venv
 . .venv/bin/activate
 pip install -r host/requirements.txt
-python host/vga_terminal.py --list-ports
+python host/rca.py terminal --list-ports
 ls -l /dev/serial/by-id/ /dev/ttyUSB* /dev/ttyACM*
 ```
 
@@ -16,8 +16,8 @@ ls -l /dev/serial/by-id/ /dev/ttyUSB* /dev/ttyACM*
 
 ```sh
 P=/dev/ttyUSB0
-python host/vga_terminal.py --port "$P" --text 'Привет' --status
-python host/vga_video.py :desktop --port "$P" --baud 460800 --mode mono1 --fps 10
+python host/rca.py terminal --port "$P" --text 'Привет' --status
+python host/rca.py video :desktop --port "$P" --baud 460800 --mode mono1 --fps 10
 ```
 
 :desktop захватывает X11 через Pillow ImageGrab. Для отдельной сессии можно запустить Xvfb :92 -screen 0 640x360x24, приложение и отправитель с DISPLAY=:92. Xvfb сам по себе не расширяет текущий рабочий стол. Для расширения X11 нужны поддержка виртуального выхода драйвером и выбор области захвата. На Wayland следующий шаг — разрешение ScreenCast portal и поток PipeWire. VKMS создаёт отдельный DRM/KMS-выход, потребуется поддержка композитора. Модули ядра и настройки системы не менялись.

@@ -1,57 +1,49 @@
-# vgaUSB 0.1.0
+# RCA USB display · ESP8266 · 0.2.0
 
-Внешний экран на Wemos D1 mini (ESP8266EX, 4 MiB) с вводом через USB-UART. Плата формирует развёртку ESPVGAX2, рисует текст и преобразует блоки в 16 физических цветов. **Проверены USB и содержимое памяти. На стенде пока нет VGA-монитора.**
+Активный вариант — **чёрно-белый композитный выход CVBS через жёлтый RCA**. Плата формирует синхронизацию, выводит изображение и принимает текст, картинки и видео по тому же USB. Поддержка VGA приостановлена, прежняя документация в [VGA.md](VGA.md).
 
-[Статус](STATUS.md) · [Подключение](hardware/WIRING.md) · [Протокол](PROTOCOL.md) · [Linux](docs/LINUX.md) · [Замеры](benchmarks/matrix.md) · [Драйвер и права](docs/DRIVER.md)
+[Подключение с номиналами](hardware/RCA.md) · [Результаты](STATUS.md) · [Тайминги](docs/CVBS.md) · [Протокол](PROTOCOL.md) · [Linux](docs/LINUX.md)
 
-## Запуск на подготовленном Mac
+На Mac и ESP уже установлено. Для запуска нужен обычный телевизор с VIDEO IN 75 Ом. При отключённом питании соединить D1 через 576 Ом и D7 через 249 Ом с центром RCA, GND с обоймой. Замену 560 и 240 Ом см. в схеме. Не соединять GPIO напрямую. Выбрать AV PAL или Auto. Физическое изображение пока не проверено.
+
+## Команды на Mac
 
 ```sh
-cd ~/Projects/esp8266-usb-vga
+cd /Users/inh/Projects/esp8266-usb-vga
 source .venv/bin/activate
 P=/dev/cu.usbserial-1110
-python host/vga_terminal.py --list-ports
-python host/vga_terminal.py --port "$P" --clear --text "Hello VGA! Привет!" --status
-python host/vga_terminal.py --port "$P" --cursor 0 3 --color 15 0 --text "ESP8266"
-printf 'Line 1\r\nLine 2' | python host/vga_terminal.py --port "$P"
-python host/vga_terminal.py --port "$P" --file STATUS.md
-python host/vga_terminal.py --port "$P" --interactive
-python host/vga_image.py test_images/gradient.png --port "$P" --baud 460800 --mode gray8 --dither bayer4
-python host/vga_image.py test_images/bars.png --port "$P" --baud 460800 --mode rgb332-compat
-python host/vga_video.py video.mp4 --port "$P" --baud 460800 --mode mono1 --size 128x72 --fps 10
-python host/vga_benchmark.py --port "$P" --baud 460800 --seconds 30 --target
+python host/rca.py terminal --list-ports
+python host/rca.py status --port "$P"
+python host/rca.py terminal --port "$P" --clear --text 'Привет, телевизор!' --status
+python host/rca.py terminal --port "$P" --interactive
+printf 'One\r\nTwo' | python host/rca.py terminal --port "$P"
+python host/rca.py image test_images/gradient.png --port "$P" --mode gray8 --dither bayer4 --baud 460800
+python host/rca.py image test_images/bars.png --port "$P" --mode rgb332-compat --dither bayer8 --baud 460800
+python host/rca.py video video.mp4 --port "$P" --mode mono1 --fps 10 --baud 1000000
+python host/rca.py benchmark --port "$P" --mode mono1 --baud 1000000 --seconds 30
 ```
 
-Выход из интерактивного режима Ctrl+D. При включении unified показывает тест. После сброса скорость 115200. Утилиты согласуют --baud и возвращают базовую скорость при штатном завершении. После аварийного прерывания на другой скорости может потребоваться RESET. Сначала проверить порт, особенно при переподключении. Не открывать несколько клиентов сразу.
+По RESET возвращается тестовая картинка. Ctrl+D завершает интерактивный режим. Терминал 32×18, поддерживает --cursor X Y, --color 15 0, --file FILE. Для видео требуется FFmpeg. В Linux заменить порт и пользоваться тем же клиентом, для X11 источник :desktop. Размеры --size 128x72, 160x90, 160x120 или 256x144. Другие размеры в общей справке относятся к VGA. По умолчанию letterbox, есть --crop. Видеоклиент передаёт изменения, применяет RLE и периодические ключевые кадры. --raw принудительно отправляет полные кадры. Форматы gray8, color4 и rgb332-compat на выходе монохромные. Для фотографий рекомендуется gray8 с Bayer, для скорости mono1.
 
-Изображения по умолчанию помещаются в 256×144 с полями. --crop для обрезки. --size выбирает входное разрешение из семи протестированных. У GRAY8 доступны --brightness от -128 до 127, --contrast 0..255 (128 без изменения), --invert и --dither threshold/bayer2/bayer4/bayer8. В RGB332_COMPAT без дизеринга используется LUT. В MONO1 картинка уже бинарная. COLOR4 упаковывается на компьютере. Видео требует FFmpeg, хранит только последний полученный кадр, отправляет отличающиеся прямоугольники и ключевой кадр каждые --key 30 подтверждений. --raw отключает RLE и дельты.
+## Сборка
 
-## Сборка с чистого checkout
+В чистой копии проекта установить зависимости командой PYTHON=python3.12 bash scripts/setup.sh rca. На настроенном Mac достаточно
 
 ```sh
-PYTHON=python3.12 bash scripts/setup.sh
 source .venv/bin/activate
-bash scripts/build.sh
-shasum -c releases/SHA256SUMS
+bash scripts/build_rca.sh
+shasum -c releases/RCA_SHA256SUMS
 ```
 
-Установка требует Git, Python, доступа к PlatformIO и локального шрифта. Под Linux нужен fontconfig. Файл шрифта генерируется локально и может отличаться. Версии и лицензии см. docs/DRIVER.md. Двоичные файлы хранятся на Mac. Для одного профиля заменить ENV на имя из таблицы.
+Сборка PlatformIO espressif8266 4.2.1 / Arduino 3.1.2 / d1_mini / 160 МГц. Для записи на идентифицированную плату с проверенным исходным дампом предусмотрена bash scripts/flash.sh "$P" rca. Переустановка для подключения RCA не нужна. Файл releases/rca_unified.bin хранится на Mac. Шрифт генерируется локально, поэтому на другой системе возможна другая контрольная сумма. Полный дамп в Git не включён.
+
+## Измеренные скорости на Mac
+
+В 30-секундных прогонах полных MONO1 256×144 без сжатия получены [7.43 FPS](benchmarks/rca-long.md) при 460800, [13.68 FPS](benchmarks/rca-1m.md) при 1000000 и [19.50 FPS](benchmarks/rca-2m-long.md) при 2000000. Тест видео на 2 Мбод дал 225/225 подтверждений при 14.94 FPS. Для повтора
 
 ```sh
-pio run -d firmware -e ENV
-bash scripts/flash.sh "$P" ENV
+ffmpeg -f lavfi -i "testsrc2=size=256x144:rate=15:duration=15" -pix_fmt yuv420p test15.mp4
+python host/rca.py video test15.mp4 --port "$P" --mode mono1 --raw --fps 15 --baud 2000000
 ```
 
-Сценарии прошивки привязаны к проверенной плате. Перед первой записью на стенде выполнен bash scripts/backup_flash.sh "$P". Не повторять поверх сохранённого дампа. Для другого экземпляра сначала идентификация и новая резервная копия. Параметры всех сборок — D1 mini, 4 MiB, размер раздела программы 1044464, распиновка hardware/WIRING.md. Имена releases/vga_ENV.bin, контрольные суммы [SHA256SUMS](releases/SHA256SUMS).
-
-ENV | МГц | статическая RAM, Б | Flash PIO, Б | проверка
----|---:|---:|---:|---
-test80 |80|58928|274631|диагностика до переноса ISR, финальный файл собран
-test |160|66608|276467|диагностика до переноса ISR, финальный файл собран
-terminal |160|68088|280719|ранний вариант прошит, исправления проверены в unified
-mono |160|70368|283287|собран, MODE 0/1
-color4 |160|70368|283287|собран, MODE 2
-rgb332_compat |160|70368|283287|собран, MODE 3
-unified |160|70368|283303|прошит, UART и framebuffer проверены
-
-Физический буфер 320×240, 256×240 только у test80. 256×144 занимает 320×180 с полями. Формат изображения и частота сканирования независимы. Не включать RGB332_NATIVE без другой схемы, см. [исследование](hardware/RGB332_RESEARCH.md).
+[UART](benchmarks/rca-uart.md) · [Четыре входных формата](benchmarks/rca-2m.md). Это скорость завершения команд на ESP. Электрический сигнал и отображение телевизором пока не измерены.

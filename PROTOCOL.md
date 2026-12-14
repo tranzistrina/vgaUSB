@@ -1,3 +1,5 @@
+Для RCA 0.2.0 применять [изменения CVBS](docs/CVBS.md). Ниже описана общая версия транспорта с параметрами исходного VGA.
+
 # vgaUSB 1
 
 UART0 USB bridge, 115200 8N1 initially, no CTS. One outstanding request. All multibyte integers little-endian. Wire frame starts and ends with 7e. Escape any 7e or 7d inside (including checksum) as 7d followed by byte XOR 20 hex. Empty frames ignored.
