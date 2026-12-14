@@ -1,3 +1,7 @@
+# Virtual RCA display (2026-12-15)
+
+RCA-Virtual.command creates an extended desktop, captures only that screen, and removes it on Ctrl+C. Requested 512x288; actual 256x144 on macOS 26.6.2. Optional 1024x576 negotiated successfully. Bounded capture: 21 source frames, 7 distinct ACKs, hash 011f706c, zero retries. Main display unchanged. See docs/PIP.md.
+
 # macOS desktop mirroring · 15 декабря 2026
 
 В 0.7.0 добавлен захват целого основного дисплея с курсором, масштабирование без изменения разрешения Mac. Новый запуск ./RCA-Desktop.command; Ctrl+C останавливает захват и очищает ТВ. 512×576i по умолчанию, 512×288 доступен аргументом. Виртуальный экран не создан: захват уже масштабируется, среднее время упаковки 1,82 мс против 35,24 мс на сжатие/передачу/ACK. 15-секундный тест: 327 ACK / 351 capture, 21,76 FPS, ноль повторов, хеш совпал. 3 Мбод нестабилен в пробе, исправлена гонка sleep, оставлены 2 Мбод. Фактическое качество рабочего стола на ТВ оценивает оператор. Прошивка не менялась.
