@@ -3,8 +3,10 @@
 #include <algorithm>
 namespace {
 using V = ESPVGAX2;
-int mode = 0, width = 256, height = 144, scaleW = 320, scaleH = 180;
+int mode = -1, width = 256, height = 144, scaleW = 320, scaleH = 180;
 int bright = 0, contrast = 128, dither = 0, invert = 0;
+uint16_t xpos[321];
+uint8_t ypos[241];
 uint8_t ranks[64], lut[256], palette[16], scratch[1024];
 int read16(const uint8_t *p) { return p[0] + 256 * p[1]; }
 int level(int a) {
@@ -79,19 +81,41 @@ bool blit(uint8_t *p, int n) {
     p = scratch;
   } else if (n != len)
     return false;
-  for (int j = 0; j < h; j++)
+  // Prepare one packed output row. Preserve adjacent nibbles on partial
+  // updates.
+  for (int j = 0; j < h; j++) {
+    const uint8_t *src = p + j * stride;
+    int start = xpos[x], stop = xpos[x + w], dest = ypos[y + j];
+    auto row = (uint8_t *)V::fbb + 160 * dest;
+    int col = start;
     for (int i = 0; i < w; i++) {
-      int v = p[j * stride + i / ppb];
-      if (mode == 0)
-        v = v >> (7 - i % 8) & 1;
-      if (mode == 2)
-        v = v >> (4 * (1 - i % 2)) & 15;
-      pixel(x + i, y + j, color(v, x + i, y + j));
+      int v = mode == 0   ? ((src[i >> 3] >> (7 - (i & 7))) & 1)
+              : mode == 2 ? ((src[i >> 1] >> (4 - 4 * (i & 1))) & 15)
+                          : src[i];
+      int c = color(v, x + i, y + j);
+      int limit = xpos[x + i + 1];
+      while (col < limit) {
+        auto &cell = row[col >> 1];
+        cell = (col & 1) ? ((cell & 15) | (c << 4)) : ((cell & 240) | c);
+        col++;
+      }
     }
+    for (int k = dest + 1; k < ypos[y + j + 1]; k++) {
+      auto dst = (uint8_t *)V::fbb + 160 * k;
+      int first = (start + 1) / 2;
+      if (start & 1)
+        dst[start / 2] = (dst[start / 2] & 15) | (row[start / 2] & 240);
+      if (stop & 1)
+        dst[stop / 2] = (dst[stop / 2] & 240) | (row[stop / 2] & 15);
+      memcpy(dst + first, row + first, stop / 2 - first);
+    }
+  }
   return true;
 }
 } // namespace
 bool video(int cmd, uint8_t *p, int n, char *out) {
+  if (mode < 0 && cmd != 12 && cmd != 20)
+    return false;
   switch (cmd) {
   case 12: {
     if (n != 5 || p[0] > 3)
@@ -116,6 +140,10 @@ bool video(int cmd, uint8_t *p, int n, char *out) {
     mode = *p;
     scaleW = std::min(320, w * 240 / h);
     scaleH = std::min(240, h * 320 / w);
+    for (int i = 0; i <= w; i++)
+      xpos[i] = (320 - scaleW) / 2 + i * scaleW / w;
+    for (int j = 0; j <= h; j++)
+      ypos[j] = (240 - scaleH) / 2 + j * scaleH / h;
     for (int i = 0; i < 16; i++)
       palette[i] = i;
     refresh();

@@ -91,13 +91,14 @@ static bool execute(int cmd, uint8_t *p, int n, char *out) {
     return true;
   case 3:
   case 4:
-    snprintf(out, 200,
-             "scans=%u ms=%u cpu=%u heap=%u max=%u frag=%u reset=%u ok=%u crc=%u "
-             "overflow=%u rx=%u dup=%u frames=%u xy=%d,%d",
-             scans,(unsigned)millis(), ESP.getCpuFreqMHz(), ESP.getFreeHeap(),
-             ESP.getMaxFreeBlockSize(), ESP.getHeapFragmentation(),
-             ESP.getResetInfoPtr()->reason, good, errors, overflows, rx, dups,
-             frames, x, y);
+    snprintf(
+        out, 200,
+        "scans=%u ms=%u cpu=%u heap=%u max=%u frag=%u reset=%u ok=%u crc=%u "
+        "overflow=%u rx=%u dup=%u frames=%u xy=%d,%d",
+        scans, (unsigned)millis(), ESP.getCpuFreqMHz(), ESP.getFreeHeap(),
+        ESP.getMaxFreeBlockSize(), ESP.getHeapFragmentation(),
+        ESP.getResetInfoPtr()->reason, good, errors, overflows, rx, dups,
+        frames, x, y);
     return true;
   case 5:
     return true;

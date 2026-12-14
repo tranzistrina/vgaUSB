@@ -8,25 +8,25 @@ from protocol import Link, ports
 
 def send(link, block):
     for i in range(0, len(block), 256):
-        link.call(9, block[i:i+256])
+        link.call(9, block[i : i + 256])
 
 
 def main():
     p = argparse.ArgumentParser()
-    p.add_argument('--port')
-    p.add_argument('--baud', type=int, default=115200)
-    for name in ('list-ports', 'clear', 'interactive', 'status'):
-        p.add_argument('--'+name, action='store_true')
-    p.add_argument('--file')
-    p.add_argument('--text')
-    for name in ('cursor', 'color'):
-        p.add_argument('--'+name, type=int, nargs=2)
+    p.add_argument("--port")
+    p.add_argument("--baud", type=int, default=115200)
+    for name in ("list-ports", "clear", "interactive", "status"):
+        p.add_argument("--" + name, action="store_true")
+    p.add_argument("--file")
+    p.add_argument("--text")
+    for name in ("cursor", "color"):
+        p.add_argument("--" + name, type=int, nargs=2)
     a = p.parse_args()
     if a.list_ports:
-        print(*ports(), sep='\n')
+        print(*ports(), sep="\n")
         return
     if not a.port:
-        p.error('--port required')
+        p.error("--port required")
     link = Link(a.port, a.baud)
     link.call(1)
     if a.color:
@@ -38,7 +38,7 @@ def main():
     if a.text is not None:
         send(link, a.text.encode())
     if a.file:
-        with open(a.file, 'rb') as f:
+        with open(a.file, "rb") as f:
             while chunk := f.read(4096):
                 send(link, chunk)
     if a.interactive:
@@ -46,7 +46,7 @@ def main():
         try:
             tty.setcbreak(0)
             while chunk := os.read(0, 128):
-                if chunk == b'\x04':
+                if chunk == b"\x04":
                     break
                 send(link, chunk)
         finally:
@@ -55,8 +55,8 @@ def main():
         while chunk := sys.stdin.buffer.read1(256):
             send(link, chunk)
     if a.status:
-        print(link.call(3).decode(), 'retries', link.retries)
+        print(link.call(3).decode(), "retries", link.retries)
 
 
-if __name__ == '__main__':
+if __name__ == "__main__":
     main()
