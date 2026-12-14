@@ -1,0 +1,9 @@
+baud,mode,width,height,count,seconds,fps,bytes_s,ms,retries,bad,rx_gap,status
+115200,ping,0,0,40,4.031,-,9923,100.78,0,0,0,"crc=0,overflow=0,dup=0,frames=0,scan_hz=59.71,heap=10104,reset=6,ms=183903"
+230400,ping,0,0,68,4.009,-,16960,58.96,0,0,0,"crc=0,overflow=0,dup=0,frames=0,scan_hz=59.73,heap=10104,reset=6,ms=188068"
+460800,ping,0,0,120,4.03,-,29780,33.58,0,0,0,"crc=0,overflow=0,dup=0,frames=0,scan_hz=59.62,heap=10104,reset=6,ms=192368"
+921600,failed,-,-,-,-,-,-,-,-,-,-,"(5, 19938)"
+1000000,failed,-,-,-,-,-,-,-,-,-,-,"(5, 14414)"
+1500000,failed,-,-,-,-,-,-,-,-,-,-,"(5, 14420)"
+2000000,failed,-,-,-,-,-,-,-,-,-,-,"(5, 14426)"
+3000000,failed,-,-,-,-,-,-,-,-,-,-,"(5, 14432)"

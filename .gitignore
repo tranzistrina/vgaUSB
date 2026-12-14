@@ -7,3 +7,4 @@ backups/
 __pycache__/
 releases/*.bin
 firmware/include/font.h
+logs/

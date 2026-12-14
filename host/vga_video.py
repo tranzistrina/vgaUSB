@@ -12,6 +12,7 @@ def run(a):
     process = None
     latest = [None]
     done = threading.Event()
+    ready = threading.Event()
     start = time.monotonic()
     if a.source != ":desktop":
         fit = (
@@ -52,9 +53,11 @@ def run(a):
                 if done.wait(max(0, start + i / a.fps - time.monotonic())):
                     break
                 latest[0] = (i, im)
+                ready.set()
                 i += 1
         finally:
             done.set()
+            ready.set()
 
     threading.Thread(target=decode, daemon=True).start()
     prev = None
@@ -62,9 +65,11 @@ def run(a):
     count = 0
     try:
         while True:
+            ready.wait()
+            ready.clear()
             item = latest[0]
             if item is None or index == item[0]:
-                if done.wait(0.002) and item is latest[0]:
+                if done.is_set() and item is latest[0]:
                     break
                 continue
             index, im = item
@@ -79,8 +84,12 @@ def run(a):
                 )
             except TimeoutError:
                 prev = None
+                if done.is_set():
+                    ready.set()
                 continue
             prev = data
+            if done.is_set():
+                ready.set()
             count += 1
             print(
                 f"frames={count} fps={count/(time.monotonic()-start):.2f} dropped={index+1-count} retries={link.retries}",

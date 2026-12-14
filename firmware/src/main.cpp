@@ -44,7 +44,7 @@ void loop() {
   static unsigned long last;
   if (millis() - last >= 1000) {
     last = millis();
-    Serial.printf("VGA %u %u %u\n", ESP.getCpuFreqMHz(), last,
+    Serial.printf("VGA %u %u %u\n", ESP.getCpuFreqMHz(), (unsigned)last,
                   ESP.getFreeHeap());
   }
 }
