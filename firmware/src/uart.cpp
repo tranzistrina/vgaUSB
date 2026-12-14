@@ -1,9 +1,14 @@
 #ifndef DIAG
+#ifdef CVBS
+#include "cvbs.h"
+#include <user_interface.h>
+#else
 #include <ESPVGAX2.h>
 #include <algorithm>
 using V = ESPVGAX2;
 constexpr int W = ESPVGAX2_WIDTH, H = 240;
 void glyph(int, int, int, int, int);
+#endif
 static int x, y, fg = 15, bg, lead;
 extern volatile uint32_t scans;
 static uint32_t errors, overflows, good, frames, rx, dups;
@@ -75,10 +80,15 @@ static void character(int c) {
       y++;
     }
   }
-  if (y == 30) {
+  if (y == H / 8) {
+#ifdef CVBS
+    memmove(screen, screen[8], sizeof(screen) - W);
+    memset(screen[H - 8], fillByte(bg), W);
+#else
     uint8_t *f = (uint8_t *)V::fbb;
     memmove(f, f + 4 * W, 116 * W);
     memset(f + 116 * W, bg * 17, 4 * W);
+#endif
     y--;
   }
 }
@@ -87,7 +97,17 @@ static bool execute(int cmd, uint8_t *p, int n, char *out) {
   switch (cmd) {
   case 1:
   case 2:
+#ifdef CVBS
+    strcpy(out, "rcaUSB 0.2.0 256x144 CVBS PAL50 mono1 gray8 color4-luma "
+                "rgb332-luma max=1024");
+    return true;
+  case 24:
+    snprintf(out, 200,
+             "scans=%u active=%u missed=%u jitter1us=%u peakCycles=%u clk=%08x",
+             scans, activeLines, missing, late, worst, (unsigned)SPI1CLK);
+#else
     snprintf(out, 200, "vgaUSB 0.1.0 %dx240 max=1024", W);
+#endif
     return true;
   case 3:
   case 4:
@@ -118,7 +138,11 @@ static bool execute(int cmd, uint8_t *p, int n, char *out) {
     }
     return false;
   case 8:
+#ifdef CVBS
+    memset(screen, fillByte(bg), sizeof(screen));
+#else
     memset((void *)V::fbb, bg * 17, W * 120);
+#endif
     x = y = lead = 0;
     return true;
   case 9:
@@ -126,7 +150,7 @@ static bool execute(int cmd, uint8_t *p, int n, char *out) {
       character(*p++);
     return true;
   case 10:
-    if (n != 2 || p[0] >= W / 8 || p[1] >= 30)
+    if (n != 2 || p[0] >= W / 8 || p[1] >= H / 8)
       return false;
     x = p[0];
     y = p[1];

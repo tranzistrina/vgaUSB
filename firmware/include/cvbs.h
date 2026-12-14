@@ -1,0 +1,20 @@
+#pragma once
+#include <Arduino.h>
+constexpr int W = 256, H = 144;
+extern volatile uint32_t scans, late, activeLines, missing, worst;
+extern uint8_t screen[H][W / 8];
+void startCVBS();
+void glyph(int, int, int, int, int);
+inline int luminance(int c) {
+  return 76 * (c & 1) + 50 * (c & 2) + 29 * ((c >> 2) & 1) +
+         50 * ((c >> 3) & 1);
+}
+inline void dot(int x, int y, bool on) {
+  auto &v = screen[y][x >> 3];
+  uint8_t mask = 128 >> (x & 7);
+  if (on)
+    v |= mask;
+  else
+    v &= ~mask;
+}
+inline uint8_t fillByte(int c) { return luminance(c) >= 128 ? 255 : 0; }
