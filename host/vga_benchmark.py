@@ -39,7 +39,7 @@ def measure(link, rate, size, mode, seconds):
     end=stats(link)
     gap=expected+len(packet(3,link.seq))-int(end['rx'])+int(first['rx'])
     status=','.join(k+'='+str(int(end[k])-int(first[k])) for k in ['crc','overflow','dup','frames'])
-    status+=',heap='+end['heap']+',reset='+end['reset']+',ms='+end['ms']
+    status+=',scan_hz='+str(round((int(end['scans'])-int(first['scans']))*1000/(int(end['ms'])-int(first['ms'])),2))+',heap='+end['heap']+',reset='+end['reset']+',ms='+end['ms']
     if int(end['ms'])<=int(first['ms']):
         raise RuntimeError('restart')
     return [rate,mode,w,h,count,round(elapsed,3),round(count/elapsed,3) if mode!='ping' else '-',round(n*count/elapsed),round(elapsed*1000/count,2),link.retries-retries,link.bad-bad,gap,status]

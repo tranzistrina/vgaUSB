@@ -5,6 +5,7 @@ using V = ESPVGAX2;
 constexpr int W = ESPVGAX2_WIDTH, H = 240;
 void glyph(int, int, int, int, int);
 static int x, y, fg = 15, bg, lead;
+extern volatile uint32_t scans;
 static uint32_t errors, overflows, good, frames, rx, dups;
 static uint8_t input[1032];
 static unsigned used;
@@ -91,9 +92,9 @@ static bool execute(int cmd, uint8_t *p, int n, char *out) {
   case 3:
   case 4:
     snprintf(out, 200,
-             "ms=%u cpu=%u heap=%u max=%u frag=%u reset=%u ok=%u crc=%u "
+             "scans=%u ms=%u cpu=%u heap=%u max=%u frag=%u reset=%u ok=%u crc=%u "
              "overflow=%u rx=%u dup=%u frames=%u xy=%d,%d",
-             (unsigned)millis(), ESP.getCpuFreqMHz(), ESP.getFreeHeap(),
+             scans,(unsigned)millis(), ESP.getCpuFreqMHz(), ESP.getFreeHeap(),
              ESP.getMaxFreeBlockSize(), ESP.getHeapFragmentation(),
              ESP.getResetInfoPtr()->reason, good, errors, overflows, rx, dups,
              frames, x, y);
