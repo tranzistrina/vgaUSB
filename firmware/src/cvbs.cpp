@@ -3,6 +3,19 @@
 #include <ESP8266WiFi.h>
 #include <SPI.h>
 static_assert(F_CPU == 160000000L, "timings require 160MHz");
+int W = 256, H = 144;
+static volatile bool high = false;
+static volatile bool requested = false;
+void selectRaster(bool hd) {
+  if (hd == high)
+    return;
+  requested = hd;
+  while (high != hd) {
+  } // register changes occur in vertical blanking only
+  W = hd ? 512 : 256;
+  H = hd ? 288 : 144;
+  resetTextGrid();
+}
 alignas(4) static Page pages[2];
 Page *volatile frontPage = &pages[0];
 Page *drawPage = &pages[0];
@@ -11,7 +24,7 @@ void cancelFrame() { drawPage = frontPage; }
 void beginFrame() {
   Page *src = frontPage;
   drawPage = src == &pages[0] ? &pages[1] : &pages[0];
-  memcpy(drawPage, src, sizeof(Page));
+  memcpy(drawPage, src, H * sizeof((*src)[0]));
 }
 bool endFrame() {
   if (drawPage == frontPage)
@@ -46,6 +59,13 @@ static void IRAM_ATTR pulse() {
       frontPage = pending;
       pending = nullptr;
     }
+    if (high != requested) {
+      const bool next = requested;
+      SPI1CLK =
+          next ? ((7 << 12) | (3 << 6) | 7) : ((15 << 12) | (7 << 6) | 15);
+      SPI1U1 = (next ? 511u : 256u) << SPILMOSI;
+      high = next;
+    }
     scans++;
   }
   if (last) {
@@ -74,11 +94,19 @@ static void IRAM_ATTR pulse() {
   const bool visible = n >= 40 && n < 616;
   bool busy = SPI1CMD & SPIBUSY;
   if (visible && !busy) {
-    const uint32_t *row = (const uint32_t *)(*frontPage)[(n - 40) >> 2];
+    const bool hd = high;
+    const uint32_t *row =
+        (const uint32_t *)(*frontPage)[(n - 40) >> (hd ? 1 : 2)];
     volatile uint32_t *fifo = &SPI1W0;
     for (int k = 0; k < 8; k++)
       fifo[k] = row[k];
-    fifo[8] = 0;
+    if (hd) {
+      for (int k = 8; k < 15; k++)
+        fifo[k] = row[k];
+      // 16 FIFO words are full. Return MOSI to black on the final bit.
+      fifo[15] = row[15] & 0xfeffffffu;
+    } else
+      fifo[8] = 0;
   }
   untilCycle(edge, 744);
   GPOS = 1 << 5;
@@ -115,10 +143,11 @@ void startCVBS() {
 }
 void glyph(int x, int y, int index, int fg, int bg) {
   extern int cell;
-  const int scale = cell / 8;
-  for (int j = 0; j < 8; j++) {
-    uint8_t row = pgm_read_byte(&glyphs[index][j]);
-    for (int i = 0; i < 8; i++)
+  const int side = W == 512 ? 16 : 8, scale = cell / side;
+  for (int j = 0; j < side; j++) {
+    uint16_t row = side == 16 ? pgm_read_word(&glyphs16[index][j])
+                              : pgm_read_byte(&glyphs[index][j]);
+    for (int i = 0; i < side; i++)
       for (int dy = 0; dy < scale; dy++)
         for (int dx = 0; dx < scale; dx++)
           dot(x + i * scale + dx, y + j * scale + dy,
@@ -147,7 +176,7 @@ void setup() {
       dot(x, y, frame || bars || grid || ramp);
     }
   label(12, "ESP8266 RCA READY");
-  label(26, "256x144 CVBS 50Hz v0.3");
+  label(26, "256x144 CVBS 50Hz v0.4");
   startCVBS();
 }
 void pollUart();

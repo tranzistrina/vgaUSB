@@ -177,7 +177,7 @@ def main(port, reviewing=False):
             if candidate.s.baudrate != rate:
                 candidate.speed(rate)
             candidate.active_rate = rate
-            if hello.startswith(b"rcaUSB 0.3"):
+            if hello.startswith((b"rcaUSB 0.3",b"rcaUSB 0.4")):
                 candidate.call(25, b"\x01")
             link = candidate
         except BaseException:

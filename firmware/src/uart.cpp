@@ -46,6 +46,10 @@ static void transmit() {
 }
 #ifdef CVBS
 int cell = 8;
+void resetTextGrid() {
+  cell = W / 32;
+  x = y = lead = 0;
+}
 #else
 constexpr int cell = 8;
 #endif
@@ -87,8 +91,8 @@ static void character(int c) {
   }
   if (y == H / cell) {
 #ifdef CVBS
-    memmove(*drawPage, (*drawPage)[cell], sizeof(Page) - W * cell / 8);
-    memset((*drawPage)[H - cell], fillByte(bg), W * cell / 8);
+    memmove(*drawPage, (*drawPage)[cell], (H - cell) * sizeof((*drawPage)[0]));
+    memset((*drawPage)[H - cell], fillByte(bg), cell * sizeof((*drawPage)[0]));
 #else
     uint8_t *f = (uint8_t *)V::fbb;
     memmove(f, f + 4 * W, 116 * W);
@@ -103,7 +107,7 @@ static bool execute(int cmd, uint8_t *p, int n, char *out) {
   if (cmd == 25) {
     if (n != 1 || (*p != 1 && *p != 2))
       return false;
-    cell = 8 * (*p);
+    cell = (W / 32) * (*p);
     x = y = lead = 0;
     cancelFrame();
     return true;
@@ -115,8 +119,10 @@ static bool execute(int cmd, uint8_t *p, int n, char *out) {
   case 1:
   case 2:
 #ifdef CVBS
-    strcpy(out, "rcaUSB 0.3.0 256x144 CVBS PAL50 mono1 gray8 color4-luma "
-                "rgb332-luma max=1024");
+    strcpy(
+        out,
+        "rcaUSB 0.4.0 256x144 512x288 gray5 CVBS PAL50 mono1 gray8 color4-luma "
+        "rgb332-luma max=1024");
     return true;
   case 24:
     snprintf(out, 200,

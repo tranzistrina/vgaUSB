@@ -3,10 +3,10 @@
 #include <algorithm>
 namespace {
 
-int mode = -1, width = 256, height = 144, scaleW = W, scaleH = H;
+int mode = -1, width = 256, height = 144, scaleW = 256, scaleH = 144;
 int bright = 0, contrast = 128, dither = 0, invert = 0;
-uint16_t xpos[W + 1];
-uint8_t ypos[H + 1];
+uint16_t xpos[MaxW + 1];
+uint16_t ypos[MaxH + 1];
 uint8_t ranks[64], lut[256], palette[16], scratch[1024];
 int read16(const uint8_t *p) { return p[0] + 256 * p[1]; }
 int level(int a) {
@@ -79,7 +79,17 @@ bool blit(uint8_t *p, int n) {
       else if (mode == 3)
         v = lut[v];
       int t = ranks[((y + j) & 7) * 8 + ((x + i) & 7)];
-      pixel(x + i, y + j, ((level(v) > t) ^ invert) ? 15 : 0);
+      if (mode == 4) {
+        // 0..4 lit subpixels per 2x2 cell. Bayer controls fractional levels.
+        const int gray = level(v);
+        const int lit = (4 * (invert ? 255 - gray : gray) + t) / 255;
+        const int u = 2 * (x + i), r = 2 * (y + j);
+        dot(u, r, lit >= 1);
+        dot(u + 1, r + 1, lit >= 2);
+        dot(u + 1, r, lit >= 3);
+        dot(u, r + 1, lit == 4);
+      } else
+        pixel(x + i, y + j, ((level(v) > t) ^ invert) ? 15 : 0);
     }
   return true;
 }
@@ -89,12 +99,14 @@ bool video(int cmd, uint8_t *p, int n, char *out) {
     return false;
   switch (cmd) {
   case 12: {
-    if (n != 5 || p[0] > 3)
+    if (n != 5 || p[0] > 4)
       return false;
     int w = read16(p + 1), h = read16(p + 3);
-    if (w < 128 || h < 72 || w > W || h > H)
+    if (w < 128 || h < 72 || w > MaxW || h > MaxH ||
+        (p[0] == 4 && (w != 256 || h != 144)))
       return false;
     cancelFrame();
+    selectRaster(w > 256 || h > 144 || p[0] == 4);
     width = w;
     height = h;
     mode = *p;
@@ -146,8 +158,9 @@ bool video(int cmd, uint8_t *p, int n, char *out) {
     return true;
   case 20: {
     uint32_t hash = 2166136261u;
-    for (int i = 0; i < int(sizeof((*drawPage))); i++)
-      hash = (hash ^ ((uint8_t *)frontPage)[i]) * 16777619u;
+    for (int j = 0; j < H; j++)
+      for (int i = 0; i < W / 8; i++)
+        hash = (hash ^ (*frontPage)[j][i]) * 16777619u;
     sprintf(out, "%08x", hash);
     return true;
   }

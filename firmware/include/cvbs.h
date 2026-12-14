@@ -1,8 +1,11 @@
 #pragma once
 #include <Arduino.h>
-constexpr int W = 256, H = 144;
+constexpr int MaxW = 512, MaxH = 288;
+extern int W, H;
+void selectRaster(bool hd);
+void resetTextGrid();
 extern volatile uint32_t scans, late, activeLines, missing, worst;
-using Page = uint8_t[H][W / 8];
+using Page = uint8_t[MaxH][MaxW / 8];
 extern Page *drawPage;
 extern Page *volatile frontPage;
 void beginFrame();
