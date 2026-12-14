@@ -2,6 +2,7 @@
 from PIL import Image, ImageDraw, ImageFont
 import sys
 font = ImageFont.truetype(sys.argv[1], 12)
+print("#include <Arduino.h>")
 print("static const uint8_t glyphs[][8] PROGMEM = {")
 for ch in ''.join(map(chr, range(32,127))) + ''.join(map(chr,range(1040,1104)))+'Ёё':
     im = Image.new("L", (8,15))
