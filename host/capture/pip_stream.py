@@ -69,6 +69,7 @@ def main():
     p = argparse.ArgumentParser(description=__doc__)
     p.add_argument("--source", choices=("pip","display","virtual"), default="pip")
     p.add_argument("--virtual-size", choices=("512x288","1024x576","256x144"), default="512x288")
+    p.add_argument("--capture-size", help="native dimensions of an existing RCA virtual display")
     p.add_argument("--display-id", type=int, help="CG display ID; default is primary")
     p.add_argument("--title", default="Bad Apple")
     p.add_argument("--port", default="/dev/cu.usbserial-1110")
@@ -76,9 +77,10 @@ def main():
     p.add_argument("--dither", type=int, choices=(0, 2, 4, 8), default=4)
     p.add_argument("--dither-location", choices=("esp", "host"), default="host")
     p.add_argument("--resolution", choices=("256x144", "512x288", "640x288", "512x576"), default="512x288")
-    p.add_argument("--delta", choices=("adaptive","rect","compressed"), default="adaptive")
+    p.add_argument("--delta", choices=("adaptive","rect","compressed","raw","raw-full"), default="adaptive")
     p.add_argument("--fps", type=float, default=25)
     p.add_argument("--keep-last-frame", action="store_true", help="do not blank display on exit")
+    p.add_argument("--report-idle", action="store_true")
     p.add_argument("--dashboard", action="store_true", help="live FPS counter in Terminal")
     p.add_argument("--seconds", type=float, default=0, help="0 = until Ctrl+C/window closes")
     args = p.parse_args()
@@ -94,12 +96,14 @@ def main():
     virtual = args.source == "virtual"
     desktop = args.source in ("display","virtual")
     if desktop: input_size = raster_size
-    if args.display_id is not None and args.source != "display": p.error("--display-id requires --source display")
+    if args.display_id is not None and not desktop: p.error("--display-id requires display or virtual source")
+    if args.capture_size and (not virtual or args.display_id is None): p.error("--capture-size requires an existing virtual display")
+    if virtual and args.display_id is not None and not args.capture_size: p.error("existing virtual display requires --capture-size")
     if (desktop or wide or interlace) and args.dither_location != "host":
         p.error("experimental high modes require host MONO1")
     capture_size = ((1024,576) if desktop else (768,576)) if interlace else input_size
     owner = None
-    if virtual:
+    if virtual and args.display_id is None:
         owner = subprocess.Popen([str(ROOT/"logs/virtual-display"), *args.virtual_size.split("x")], stdout=subprocess.PIPE)
         try:
             if not select.select([owner.stdout],[],[],12)[0]:
@@ -112,6 +116,9 @@ def main():
             owner.terminate()
             owner.wait(timeout=5)
             raise
+    if args.capture_size:
+        capture_size=tuple(map(int,args.capture_size.split("x")))
+        if len(capture_size)!=2 or not all(0<x<=2048 for x in capture_size): p.error("invalid capture dimensions")
     nbytes = capture_size[0] * capture_size[1]
     command = [str(ROOT / "logs/pip"), args.title, "0",
                "interlace" if interlace else "wide" if wide else "hires" if high else "low",
@@ -164,6 +171,9 @@ def main():
         while ack_times and now-ack_times[0]>2:
             ack_times.popleft()
         live_fps = len(ack_times)/min(2,elapsed)
+        if args.report_idle and not args.dashboard:
+            if now-last_report<0.5:return
+            last_report=now
         if args.dashboard:
             if now-last_report<0.25:
                 return
@@ -197,14 +207,14 @@ def main():
         if interlace and "512x576i" not in hello:
             raise RuntimeError("firmware does not advertise 512x576i")
         on_host = args.dither_location == "host"
-        compressed = on_host and args.delta != "rect" and "delta27" in hello
+        compressed = on_host and args.delta in ("adaptive","compressed") and "delta27" in hello
         adaptive = on_host and args.delta == "adaptive" and "delta26" in hello
         if args.delta == "compressed" and not compressed:
             raise RuntimeError("firmware does not advertise delta27")
         size = raster_size if on_host else input_size
         configure(link, "mono1" if on_host else "gray8", size,
                   "off" if on_host or not args.dither else "bayer" + str(args.dither))
-        print(f"dither={args.dither} location={args.dither_location} input={size}", flush=True)
+        print(f"dither={args.dither} location={args.dither_location} input={size} transport={args.delta}", flush=True)
         print("before:", link.call(3).decode(), flush=True)
         start = time.monotonic()
         while not args.seconds or time.monotonic() - start < args.seconds:
@@ -213,7 +223,7 @@ def main():
                 if latest[0] == index:
                     if ended:
                         break
-                    if args.dashboard: report()
+                    if args.dashboard or args.report_idle: report()
                     continue
                 i, data = latest
             if time.monotonic() < next_send:
@@ -222,14 +232,14 @@ def main():
                     i, data = latest
             index = i
             if data == prev:
-                if args.dashboard: report()
+                if args.dashboard or args.report_idle: report()
                 continue
             next_send = time.monotonic() + 1 / args.fps
             encode_start=time.monotonic()
             wire = mono_raster(data, args.dither, input_size, raster_size[0]) if on_host else data
             if count and wire == previous_wire:
                 prev = data
-                if args.dashboard: report()
+                if args.dashboard or args.report_idle: report()
                 continue
             encode_total += time.monotonic()-encode_start
             send_start=time.monotonic()
@@ -242,7 +252,8 @@ def main():
                 patch_count += kind == "patch"
                 rect_count += kind == "rect"
             else:
-                frame(link, wire, size, base)
+                frame(link, wire, size, None if args.delta=="raw-full" else base,
+                      raw=args.delta in ("raw","raw-full"))
                 rect_count += 1
             send_elapsed=time.monotonic()-send_start
             send_total+=send_elapsed; max_send=max(max_send,send_elapsed); samples+=1

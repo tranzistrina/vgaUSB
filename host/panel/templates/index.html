@@ -1,0 +1,86 @@
+<!doctype html>
+<html lang="ru">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>RCA Control · ESP8266</title>
+<style>
+:root{color-scheme:dark;--bg:#11151b;--panel:#1a2029;--line:#303a47;--muted:#a3afbf;--accent:#70d9b4;--text:#edf3fa}
+*{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--text);font:15px/1.5 system-ui,-apple-system,sans-serif}
+main{max-width:1120px;margin:auto;padding:28px 22px 52px}header{display:flex;justify-content:space-between;align-items:center;margin-bottom:24px;gap:12px}
+h1{font-size:27px;margin:0}h2{font-size:16px;margin:0 0 16px}p{margin:0 0 12px;color:var(--muted)}small,.hint{color:var(--muted);font-size:12px}
+.status{border:1px solid var(--line);border-radius:8px;padding:8px 13px;color:var(--muted);white-space:nowrap}.status.live{color:var(--accent);border-color:#376a59}.status.error{color:#ffac9e}
+.metrics{display:grid;grid-template-columns:repeat(4,1fr);gap:12px;margin-bottom:16px}.metric,.card{background:var(--panel);border:1px solid var(--line);border-radius:10px;padding:17px}
+.metric strong{display:block;font-size:27px;font-variant-numeric:tabular-nums;line-height:1.35}.metric span{color:var(--muted);font-size:12px}
+.layout{display:grid;grid-template-columns:1.1fr 1fr;gap:16px}.card{min-width:0}.fields{display:grid;grid-template-columns:1fr 1fr;gap:13px}
+label{display:flex;flex-direction:column;gap:5px;font-weight:600;font-size:13px}select,input{font:inherit;background:#10151d;color:var(--text);border:1px solid var(--line);border-radius:6px;padding:9px;min-width:0;width:100%}select:focus,input:focus{outline:2px solid #65bfa5;outline-offset:1px}
+.full{grid-column:1/-1}.buttons{display:flex;gap:9px;flex-wrap:wrap;margin-top:18px}button{border:1px solid var(--line);background:#25303c;color:var(--text);padding:10px 13px;border-radius:7px;font:inherit;font-weight:650;cursor:pointer}button.primary{background:var(--accent);color:#08241b;border-color:var(--accent)}button.danger{color:#ffb5a6}button:disabled{opacity:.45;cursor:wait}
+#screens{min-height:110px}.screen{display:flex;align-items:center;gap:12px;border-bottom:1px solid var(--line);padding:12px 0}.screen:last-child{border:0}.screen-icon{width:53px;height:34px;border:2px solid #78869a;border-radius:4px;display:grid;place-items:center;font-size:11px;color:var(--muted);flex-shrink:0}.screen-icon.virtual{border-color:var(--accent);color:var(--accent)}
+.screen-info{flex:1}.screen-info strong{display:block}.note{border-left:2px solid #708198;padding:8px 12px;margin:12px 0;color:var(--muted);font-size:13px}
+#message{min-height:23px;margin-top:10px;color:#ffb5a6;white-space:pre-wrap;overflow-wrap:anywhere}pre{max-height:250px;overflow:auto;background:#11151b;border:1px solid var(--line);border-radius:6px;padding:12px;color:#b9c9d8;font:12px/1.5 ui-monospace,Menlo,monospace;white-space:pre-wrap;overflow-wrap:anywhere}
+.footer{margin-top:16px;font-size:12px;color:var(--muted)}@media(max-width:720px){.layout{grid-template-columns:1fr}.metrics{grid-template-columns:1fr 1fr}.fields{grid-template-columns:1fr}main{padding:18px 12px}}
+</style>
+</head>
+<body><main>
+<header><div><h1>RCA Control</h1><p>Mac → ESP8266 → телевизор · локальная панель</p></div><div class="status" id="status">Подключение…</div></header>
+<section class="metrics" aria-label="Статистика">
+<div class="metric"><span>Текущий FPS · 2 с</span><strong id="fps">—</strong></div>
+<div class="metric"><span>Средний FPS</span><strong id="average">—</strong></div>
+<div class="metric"><span>Подтверждённые кадры</span><strong id="ack">—</strong></div>
+<div class="metric"><span>Повторные передачи</span><strong id="retries">—</strong></div>
+</section>
+<div class="layout">
+<section class="card"><h2>Настройки видеовыхода</h2>
+<form id="settings"><div class="fields">
+<label>Источник<select name="source"><option value="virtual">Виртуальный экран</option><option value="display">Основной дисплей Mac</option><option value="pip">Окно PiP</option></select></label>
+<label>Размер виртуального экрана<select name="virtual_size"><option value="512x288">512×288 (может согласоваться 256×144)</option><option value="256x144">256×144 / ниже</option><option value="1024x576">1024×576</option></select></label>
+<label>Растр телевизора<select name="resolution"><option value="256x144">256×144 · progressive</option><option value="512x288">512×288 · progressive</option><option value="512x576">512×576 · interlaced</option></select></label>
+<label>Протокол передачи<select name="delta"><option value="raw">RAW · изменения без сжатия</option><option value="raw-full">RAW · целый кадр без сжатия</option><option value="compressed">DELTA27 · сжатие</option><option value="rect">RLE · прямоугольники</option></select></label>
+<label>Дизеринг на Mac<select name="dither"><option value="0">Пороговый · без дизеринга</option><option value="2">Bayer 2×2</option><option value="4">Bayer 4×4</option><option value="8">Bayer 8×8</option></select></label>
+<label>Ограничение FPS<input name="fps" type="number" min="1" max="25" required value="25"></label>
+<label>UART, бод<select name="baud"><option value="2000000">2 000 000 · рекомендуемый</option><option value="1500000">1 500 000</option><option value="1000000">1 000 000</option><option value="921600">921 600</option><option value="460800">460 800</option><option value="115200">115 200</option><option value="3000000">3 000 000 · эксперимент</option></select></label>
+<label>Заголовок PiP<input name="title" maxlength="120" value="Bad Apple" required></label>
+</div>
+<div class="note">RAW передаёт уже упакованные 1-битные пиксели. В режиме изменений неизменные области пропускаются. Сжатие DELTA27 отключено, но проверка CRC и запись кадра остаются.</div>
+<div class="buttons"><button class="primary" type="submit" id="start">Запустить / применить</button><button type="button" id="pause">Остановить вывод</button><button class="danger" type="button" id="stop">Выключить всё</button></div></form>
+<div id="message" role="status"></div>
+<small>Остановка вывода сохраняет виртуальный экран. Выключить всё удаляет его. При изменении размера виртуального экрана macOS переносит окна обратно.</small>
+</section>
+<section class="card"><h2>Дисплеи macOS</h2><p>Фактические данные CoreGraphics, включая экран, который может отсутствовать в системных настройках.</p>
+<div id="screens"></div><div id="virtual-info" class="note">Виртуальный экран не создан.</div>
+<button id="display-settings" type="button">Открыть настройки дисплеев macOS</button>
+<p class="hint" style="margin-top:10px">Перенеси курсор за левый край основного экрана и перетащи туда окно. Если macOS не показывает виртуальный дисплей в настройках, управляй им здесь.</p>
+<h2 style="margin-top:22px">Передача</h2><p id="traffic">—</p>
+<pre id="log" aria-label="Журнал передачи"></pre>
+</section>
+</div>
+<p class="footer">127.0.0.1:18842 · только на этом Mac · без облачного сервиса · для отключения панели нажми Control+C в её Terminal.</p>
+</main>
+<script>
+const token={{ token|tojson }};
+const form=document.getElementById('settings');
+let initialized=false, busy=false, actionPending=false;
+const $=id=>document.getElementById(id);
+function fill(s){for(const [k,v] of Object.entries(s)) if(form.elements[k])form.elements[k].value=v}
+function read(){const d=Object.fromEntries(new FormData(form));for(const k of ['fps','baud','dither'])d[k]=Number(d[k]);return d}
+function controls(){const src=form.elements.source.value;form.elements.virtual_size.disabled=false;form.elements.title.disabled=false;for(const id of ['start','pause','stop','display-settings'])$(id).disabled=busy||actionPending}
+function render(s){
+ if(!initialized){fill(s.settings);initialized=true}
+ busy=s.busy;
+ const names={running:'Трансляция активна',stopped:'Остановлено',starting:'Запуск…',stopping:'Остановка…',error:'Ошибка'};
+ $('status').textContent=names[s.phase]||s.phase;$('status').className='status '+(s.phase==='running'?'live':s.phase==='error'?'error':'');
+ for(const k of ['fps','average','ack','retries'])$(k).textContent=['fps','average'].includes(k)?Number(s.metrics[k]).toFixed(1):s.metrics[k];
+ $('traffic').textContent='Захвачено: '+s.metrics.captured+' · передано: '+(s.metrics.wire/1024).toFixed(1)+' КиБ';
+ $('screens').replaceChildren();
+ for(const d of s.displays){const row=document.createElement('div');row.className='screen';const icon=document.createElement('div');icon.className='screen-icon '+(d.virtual?'virtual':'');icon.textContent=d.main?'MAC':d.virtual?'RCA':'LCD';const info=document.createElement('div');info.className='screen-info';const title=document.createElement('strong');title.textContent=d.virtual?'RCA Virtual Display':d.main?'Основной экран':'Дополнительный экран';const detail=document.createElement('small');detail.textContent=d.width+'×'+d.height+' · ID '+d.id+' · x '+d.x+', y '+d.y;info.append(title,detail);row.append(icon,info);$('screens').append(row)}
+ const v=s.virtual;$('virtual-info').textContent=v?'Активен: '+v.width+'×'+v.height+' · ID '+v.id+' · запрошено '+v.requested:'Виртуальный экран не создан.';
+ const log=s.lines.join('\n');if($('log').textContent!==log){$('log').textContent=log;$('log').scrollTop=$('log').scrollHeight}
+ if(s.error)$('message').textContent=s.error;
+ controls();
+}
+async function refresh(){try{const r=await fetch('/api/status',{cache:'no-store'});if(!r.ok)throw Error(r.status);render(await r.json())}catch(e){$('status').textContent='Панель недоступна';$('status').className='status error'}}
+async function action(path,data={}){if(actionPending||busy)return;actionPending=true;controls();$('message').textContent='';try{const r=await fetch('/api/'+path,{method:'POST',headers:{'Content-Type':'application/json','X-RCA-Token':token},body:JSON.stringify(data)});if(!r.ok){const v=await r.json();throw Error(v.error||r.status)}}catch(e){$('message').textContent=String(e)}finally{actionPending=false;await refresh()}}
+form.addEventListener('submit',e=>{e.preventDefault();action('start',read())});
+$('pause').onclick=()=>action('pause');$('stop').onclick=()=>action('stop');$('display-settings').onclick=()=>action('displays');form.addEventListener('change',controls);
+refresh();setInterval(refresh,750);
+</script>
+</body></html>

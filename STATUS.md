@@ -1,3 +1,7 @@
+# RCA Control panel (2026-12-15)
+
+Local Flask panel http://127.0.0.1:18842/ opened in Yandex. RAW changed rectangles active at 512x288 with virtual 256x144 ID 18. Both raw modes verified by framebuffer hash; pause/apply preserved display ID. Actual CoreGraphics displays listed even if macOS settings omit virtual screen. Firmware unchanged. Stop all in panel; Ctrl+C stops server. See docs/PIP.md.
+
 # Virtual RCA display (2026-12-15)
 
 RCA-Virtual.command creates an extended desktop, captures only that screen, and removes it on Ctrl+C. Requested 512x288; actual 256x144 on macOS 26.6.2. Optional 1024x576 negotiated successfully. Bounded capture: 21 source frames, 7 distinct ACKs, hash 011f706c, zero retries. Main display unchanged. See docs/PIP.md.

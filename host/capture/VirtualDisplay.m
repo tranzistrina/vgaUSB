@@ -18,6 +18,21 @@ static void stop(int sig) { stopping=1; }
 
 int main(int argc, char **argv) {
     @autoreleasepool {
+        if(argc>1 && strcmp(argv[1],"--list")==0) {
+            CGDirectDisplayID ids[32]; uint32_t count=0;
+            if(CGGetOnlineDisplayList(32,ids,&count)!=kCGErrorSuccess) return 1;
+            NSMutableArray *out=[NSMutableArray array];
+            for(uint32_t i=0;i<count;i++) {
+                CGDirectDisplayID did=ids[i]; CGRect b=CGDisplayBounds(did);
+                [out addObject:@{@"id":@(did),@"main":@(CGDisplayIsMain(did)!=0),
+                    @"virtual":@(CGDisplayVendorNumber(did)==0x5243),
+                    @"width":@(b.size.width),@"height":@(b.size.height),
+                    @"x":@(b.origin.x),@"y":@(b.origin.y),
+                    @"online":@(CGDisplayIsOnline(did)!=0)}];
+            }
+            NSData *data=[NSJSONSerialization dataWithJSONObject:out options:0 error:NULL];
+            fwrite(data.bytes,1,data.length,stdout);puts("");return 0;
+        }
         unsigned w=argc>1?(unsigned)atoi(argv[1]):512;
         unsigned h=argc>2?(unsigned)atoi(argv[2]):288;
         if(w<256 || w>1024 || h<144 || h>576 || w*9!=h*16) return 2;

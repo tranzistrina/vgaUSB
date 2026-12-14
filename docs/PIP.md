@@ -224,3 +224,42 @@ source frames, 7 distinct ACKed updates (mostly static desktop),
 first raster hash 011f706c matched, zero retries and CRC/overflow events,
 display owner released and only main screen remained. This is not a
 motion FPS benchmark. Actual dither/legibility needs optical comparison.
+
+## Local Flask control panel
+
+```sh
+./RCA-Control.command
+```
+
+Opens Yandex at http://127.0.0.1:18842/ (loopback only).
+Optional --autostart starts virtual 512×288 output in RAW changed
+rectangles mode. Flask is installed only into the project venv.
+The panel exposes source, virtual resolution, output raster,
+Bayer size, FPS cap, UART baud and protocol. It lists actual
+CoreGraphics online display geometry even if System Settings
+does not show the small virtual screen.
+
+RAW modes use existing BLIT 17 with encoding=0: packed MONO1 bytes
+are copied into the framebuffer without RLE/DELTA decompression.
+RAW changed sends changed rectangles, with a periodic full keyframe;
+RAW full sends a complete changed frame. Identical frames are skipped
+in both modes. UART framing, CRC and frame commit remain necessary.
+At 2 Mbaud a raw 512×288 frame takes at least 92 ms of serial wire
+time (18,432 bytes, 8N1), before headers and ACK; 512×576 takes at
+least 184 ms. Changed rectangles may be much faster.
+
+Pause stops video and blanks TV while keeping the virtual display.
+Apply preserves the same virtual display when its requested size
+is unchanged; changing its size or source can remove it.
+Stop all removes virtual display and stops sender. Control+C
+in the panel's Terminal stops the HTTP server and owned processes.
+Closing a browser tab does not stop the panel. Do not start a
+second independent RCA sender while the panel is transmitting.
+
+Verified on Mac: page opened in Yandex, virtual display ID 18
+256×144, raw-full hash 59ad93b7 and restored raw delta hash
+96770813 matched; pause and restart retained ID 18.
+Port 18842 was selected because 8765 and 18765 were occupied.
+No other service was stopped. Panel uses a per-process request
+token and loopback binding, no debug/reloader, no arbitrary shell
+commands. No captured images saved. See tests/panel.py.
