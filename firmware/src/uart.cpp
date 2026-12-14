@@ -136,6 +136,14 @@ static bool execute(int cmd, uint8_t *p, int n, char *out) {
     bg = p[1];
     return true;
   default:
+#ifdef VIDEO
+    extern bool video(int, uint8_t *, int, char *);
+    if (cmd == 19 && n == 0) {
+      frames++;
+      return true;
+    }
+    return video(cmd, p, n, out);
+#endif
     return false;
   }
 }

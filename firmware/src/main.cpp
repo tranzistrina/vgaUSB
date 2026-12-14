@@ -52,7 +52,7 @@ void loop() {
 #else
 void pollUart();
 void loop() {
-  for (int i=0;i<4096;i++)
+  for (int i = 0; i < 4096; i++)
     pollUart();
 }
 #endif
