@@ -1,0 +1,176 @@
+"""Interactive CVBS test cards. Keep each card until the operator advances."""
+
+import csv
+import datetime as dt
+import select
+import sys
+import time
+from pathlib import Path
+from PIL import Image, ImageDraw
+from protocol import Link
+from vga_image import configure, frame, pack
+
+SIZE = (256, 144)
+CARDS = [
+    (
+        "Границы",
+        "Сколько рамок видно с каждой стороны? Отступы 0, 4, 8, 12 и 16 пикселей.",
+    ),
+    ("Геометрия", "Круг должен быть круглым. Проверь наклон и прямые линии."),
+    ("Текст", "Читаются ли Ё, Й, цифры и белые буквы на чёрном фоне?"),
+    ("Резкость", "Слева направо полосы шириной 1, 2, 3, 4 пикселя. Где сливаются?"),
+    ("Шахматная сетка", "Есть ли рябь, цветные пятна или дрожание?"),
+    ("Чёрный и белый", "Сравни две половины, проверь ореолы у границы."),
+    ("Порог", "Должна быть одна резкая граница посередине."),
+    ("Bayer 2x2", "Сравни ступени яркости и мерцание."),
+    ("Bayer 4x4", "Сравни ступени яркости и мерцание."),
+    ("Bayer 8x8", "Сравни ступени яркости и мерцание."),
+    ("Движение 10 FPS", "Следи за квадратом. Для движения лучше снять короткое видео."),
+    ("Движение 15 FPS", "Сравни плавность и срывы синхронизации. Это последний тест."),
+]
+
+
+def picture(n, step=0):
+    im = Image.new("L", SIZE, 0)
+    d = ImageDraw.Draw(im)
+    if n == 1:
+        for i in range(0, 17, 4):
+            d.rectangle((i, i, 255 - i, 143 - i), outline=255)
+        d.line((108, 72, 148, 72), 255)
+        d.line((128, 52, 128, 92), 255)
+    elif n == 2:
+        for x in range(0, 256, 16):
+            d.line((x, 0, x, 143), 255)
+        for y in range(8, 144, 16):
+            d.line((0, y, 255, y), 255)
+        d.ellipse((80, 24, 176, 120), outline=255, width=3)
+    elif n in (4, 5):
+        im.putdata(
+            [
+                255 * ((x // k + (y // k if n == 5 else 0)) % 2)
+                for y in range(144)
+                for x in range(256)
+                for k in [(1, 2, 3, 4)[x // 64]]
+            ]
+        )
+    elif n == 6:
+        d.rectangle((128, 0, 255, 143), fill=255)
+        d.rectangle((72, 56, 103, 87), fill=255)
+        d.rectangle((152, 56, 183, 87), fill=0)
+    elif 7 <= n <= 10:
+        im = Image.frombytes("L", SIZE, bytes(range(256)) * 144)
+    elif n >= 11:
+        x = 24 + abs((step * 4) % 368 - 184)
+        d.rectangle((x, 54, x + 23, 77), fill=255)
+        d.line((24, 84, 231, 84), 255)
+    return im
+
+
+def text(link, x, y, s):
+    link.call(10, bytes([x, y]))
+    link.call(9, s.encode())
+
+
+def show(link, n):
+    if n in (3, 6):
+        link.call(11, bytes([15, 0]))
+        link.call(8)
+    if n == 3:
+        for j, s in enumerate(
+            [
+                "03  ESP8266 RCA  256x144",
+                "Hello, MacBook!",
+                "Привет, телевизор!",
+                "Ёжик, Й, Щ, Ж, Ъ, Ы, Я",
+                "0123456789  Il1 O0 B8",
+                "abcdefghijklmnopqrstuvwxyz",
+                "АБВГДЕЁЖЗИЙКЛМНОПРСТУФ",
+                "ХЦЧШЩЪЫЬЭЮЯ  + - / ?",
+            ]
+        ):
+            text(link, 3, 2 + j * 2, s)
+        return
+    gray = 7 <= n <= 10
+    mode = "gray8" if gray else "mono1"
+    configure(
+        link,
+        mode,
+        SIZE,
+        ["threshold", "bayer2", "bayer4", "bayer8"][n - 7] if gray else "off",
+    )
+    frame(link, pack(picture(n), mode), SIZE)
+    if n < 11:
+        text(link, 12, 4 if n == 1 else 2, f" RCA {n:02d} ")
+
+
+def main(port):
+    folder = Path("logs")
+    folder.mkdir(exist_ok=True)
+    path = folder / dt.datetime.now().strftime("tv-%Y%m%d-%H%M%S.csv")
+    link = Link(port)
+    try:
+        if not link.call(1).startswith(b"rcaUSB"):
+            raise RuntimeError("Ожидалась прошивка RCA")
+        link.speed(1000000)
+        with path.open("x", encoding="utf-8", newline="") as f:
+            log = csv.writer(f)
+            log.writerow(["time", "test", "name", "event", "data"])
+
+            def record(event, data):
+                log.writerow(
+                    [
+                        dt.datetime.now().isoformat(timespec="seconds"),
+                        n,
+                        CARDS[n - 1][0],
+                        event,
+                        data,
+                    ]
+                )
+                f.flush()
+
+            print("Журнал", path.resolve())
+            n = 1
+            while True:
+                print(
+                    f"\n{n:02d}/{len(CARDS)}  {CARDS[n-1][0]}   •   Вывод на телевизор…"
+                )
+                show(link, n)
+                record("shown", link.call(24).decode())
+                print("ГОТОВО   ", CARDS[n - 1][1])
+                print("Enter → дальше   - → назад   1–12 → перейти   q → выход")
+                print(
+                    "Можно написать комментарий и нажать Enter для сохранения и перехода."
+                )
+                if n >= 11:
+                    i = 1
+                    start = time.monotonic()
+                    while not select.select(
+                        [sys.stdin],
+                        [],
+                        [],
+                        max(0, start + i / (10 if n == 11 else 15) - time.monotonic()),
+                    )[0]:
+                        frame(link, pack(picture(n, i), "mono1"), SIZE, raw=True)
+                        i += 1
+                line = sys.stdin.readline()
+                cmd = line.strip()
+                record("end", link.call(24).decode())
+                if not line or cmd.lower() in ("q", "й"):
+                    break
+                if cmd == "-":
+                    n = max(1, n - 1)
+                elif cmd in map(str, range(1, len(CARDS) + 1)):
+                    n = int(cmd)
+                else:
+                    if cmd:
+                        record("comment", cmd)
+                    if n == len(CARDS):
+                        break
+                    n += 1
+            print("Готово. Журнал", path.resolve())
+    finally:
+        link.close()
+
+
+if __name__ == "__main__":
+    main(sys.argv[1])
