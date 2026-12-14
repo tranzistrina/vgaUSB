@@ -153,3 +153,33 @@ PYTHONPATH=host .venv/bin/python tests/interlace.py /dev/cu.usbserial-1110
 ```
 Stop the existing sender first. The chart contains horizontal and
 vertical 1–4 pixel lines; thin horizontal lines may flicker.
+
+## Whole macOS desktop (0.7.0 firmware, host update)
+
+```sh
+./RCA-Desktop.command
+```
+
+This explicitly captures the primary physical display with cursor using
+ScreenCaptureKit, scaled to fit a 1024×576 luma canvas and resampled
+horizontally to the 512×576i widescreen raster. Aspect ratio is preserved;
+the physical macOS display mode is unchanged. No screen images are
+stored or uploaded. The live FPS counter remains in Terminal and may
+appear on the TV because the entire display is captured.
+
+Stop with Ctrl+C in the sender's Terminal window. The desktop sender
+clears the TV on normal exit; --keep-last-frame disables this. To
+return to progressive desktop mode use
+`./RCA-Desktop.command --resolution 512x288`.
+An existing secondary/virtual display can be selected with
+`--display-id <CoreGraphics display ID>`; this launcher does not create
+or reconfigure displays. PiP remains the default of RCA-PiP.command.
+
+Measured on main display 1, logical 1710×1107, captured at 888×576
+within the canvas: 15 s, 351 captured, 327 ACK, 21.76 FPS,
+311979 TX bytes, zero retries, no new CRC/overflow events.
+Host Bayer/packing 1.82 ms mean; compression + UART + ACK 35.24 ms
+mean, 153.05 ms max. At 3 Mbaud retries occurred; also fixed an
+independent negative-sleep race. Keep 2 Mbaud default. No virtual
+display created: current capture is already scaled, and observed
+send/commit latency dominates. Virtual display performance not tested.

@@ -1,4 +1,4 @@
-"""Stream one macOS PiP window to RCA; select ESP or host Bayer dithering."""
+"""Stream an explicitly selected macOS PiP or display to RCA."""
 import argparse
 from collections import deque
 from functools import lru_cache
@@ -40,7 +40,7 @@ def bayer_tables(bayer):
 def mono_raster(data, bayer, size=SIZE, raster_width=None):
     """Apply Bayer and center 4:3 pixels in the native 16:9 raster."""
     w, h = size
-    assert size in ((192, 144), (384, 288), (480, 288), (384, 576)) and len(data) == w*h
+    assert w>0 and h>0 and len(data)==w*h and (raster_width is None or raster_width>=w)
     out_w = raster_width or h * 16 // 9
     left = (out_w - w) // 2
     tables = bayer_tables(bayer)
@@ -66,6 +66,8 @@ def raster_hash(output):
 
 def main():
     p = argparse.ArgumentParser(description=__doc__)
+    p.add_argument("--source", choices=("pip","display"), default="pip")
+    p.add_argument("--display-id", type=int, help="CG display ID; default is primary")
     p.add_argument("--title", default="Bad Apple")
     p.add_argument("--port", default="/dev/cu.usbserial-1110")
     p.add_argument("--baud", type=int, default=2000000)
@@ -74,6 +76,7 @@ def main():
     p.add_argument("--resolution", choices=("256x144", "512x288", "640x288", "512x576"), default="512x288")
     p.add_argument("--delta", choices=("adaptive","rect","compressed"), default="adaptive")
     p.add_argument("--fps", type=float, default=25)
+    p.add_argument("--keep-last-frame", action="store_true", help="do not blank display on exit")
     p.add_argument("--dashboard", action="store_true", help="live FPS counter in Terminal")
     p.add_argument("--seconds", type=float, default=0, help="0 = until Ctrl+C/window closes")
     args = p.parse_args()
@@ -86,12 +89,18 @@ def main():
     interlace = args.resolution == "512x576"
     input_size = (384,576) if interlace else (480,288) if wide else (384,288) if high else SIZE
     raster_size = (512,576) if interlace else (640,288) if wide else (512,288) if high else (256,144)
-    if (wide or interlace) and args.dither_location != "host":
+    desktop = args.source == "display"
+    if desktop: input_size = raster_size
+    if args.display_id is not None and not desktop: p.error("--display-id requires --source display")
+    if (desktop or wide or interlace) and args.dither_location != "host":
         p.error("experimental high modes require host MONO1")
-    capture_size = (768,576) if interlace else input_size
+    capture_size = ((1024,576) if desktop else (768,576)) if interlace else input_size
     nbytes = capture_size[0] * capture_size[1]
-    process = subprocess.Popen([str(ROOT / "logs/pip"), args.title, "0",
-                                "interlace" if interlace else "wide" if wide else "hires" if high else "low"], stdout=subprocess.PIPE)
+    command = [str(ROOT / "logs/pip"), args.title, "0",
+               "interlace" if interlace else "wide" if wide else "hires" if high else "low",
+               args.source]
+    if args.display_id is not None: command.append(str(args.display_id))
+    process = subprocess.Popen(command, stdout=subprocess.PIPE)
     condition = threading.Condition()
     latest = [0, None]
     ended = False
@@ -120,6 +129,9 @@ def main():
     patch_count = rect_count = compressed_count = 0
     ack_times = deque()
     last_report = 0.0
+    encode_total = send_total = 0.0
+    max_send = 0.0
+    samples = 0
 
     def report():
         nonlocal last_report
@@ -133,7 +145,8 @@ def main():
                 return
             last_report=now
             msg = (f"RCA {args.resolution} | FPS: {live_fps:5.1f} | AVG: {count/elapsed:5.1f} "
-                   f"| ACK: {count} | CAP: {latest[0]} | retries: {link.retries}")
+                   f"| ACK: {count} | CAP: {latest[0]} | retries: {link.retries}"
+                   f" | encode {1000*encode_total/max(samples,1):.1f}ms / send {1000*send_total/max(samples,1):.1f}ms")
             if sys.stdout.isatty():
                 print("\r\x1b[2K"+msg,end="",flush=True)
                 print(f"\x1b]0;RCA {args.resolution} - {live_fps:.1f} FPS\x07",end="",flush=True)
@@ -180,7 +193,7 @@ def main():
                     continue
                 i, data = latest
             if time.monotonic() < next_send:
-                time.sleep(next_send - time.monotonic())
+                time.sleep(max(0,next_send - time.monotonic()))
                 with condition:
                     i, data = latest
             index = i
@@ -188,11 +201,14 @@ def main():
                 if args.dashboard: report()
                 continue
             next_send = time.monotonic() + 1 / args.fps
+            encode_start=time.monotonic()
             wire = mono_raster(data, args.dither, input_size, raster_size[0]) if on_host else data
             if count and wire == previous_wire:
                 prev = data
                 if args.dashboard: report()
                 continue
+            encode_total += time.monotonic()-encode_start
+            send_start=time.monotonic()
             base = None if count % 30 == 0 else previous_wire
             if compressed:
                 send_compressed(link, wire, size, base)
@@ -204,6 +220,8 @@ def main():
             else:
                 frame(link, wire, size, base)
                 rect_count += 1
+            send_elapsed=time.monotonic()-send_start
+            send_total+=send_elapsed; max_send=max(max_send,send_elapsed); samples+=1
             previous_wire = wire
             count += 1
             distinct += 1
@@ -235,8 +253,13 @@ def main():
             try:
                 print("after:", link.call(3).decode(), flush=True)
                 print("video:", link.call(24).decode(), flush=True)
+                if desktop and not args.keep_last_frame:
+                    link.call(11,bytes([15,0]))
+                    link.call(8)
+                    print("Desktop output blanked",flush=True)
             finally:
                 link.close()
+        print(f"profile encode_ms={1000*encode_total/max(samples,1):.2f} send_ms={1000*send_total/max(samples,1):.2f} max_send_ms={1000*max_send:.2f}",flush=True)
         print(f"summary captured={latest[0]} ack={count} retries={link.retries if link else 0} patches={patch_count} rect={rect_count} compressed={compressed_count} wire={link.sent if link else 0}", flush=True)
 
 
