@@ -47,3 +47,29 @@ quality, cropping and apparent aspect ratio require checking the television.
 Screen capture of the Yandex window works from already-authorized Terminal;
 the MCP shell does not have Screen Recording access. No macOS permissions were
 changed. No firmware changes or reflashing needed.
+
+## Maximum progressive raster (512×288)
+
+```sh
+./RCA-PiP.command --resolution 512x288 --dither-location host
+```
+
+The 4:3 window is sampled at 384×288 and centered in a 512×288
+frame, with 64 black columns on each side. The original source may
+contain less detail than the capture dimensions. The low mode remains
+available with --resolution 256x144. Both modes use the same firmware.
+For full-raster 16:9 still images use host/vga_image.py --size 512x288.
+
+15-second live test, 2 Mbaud, Bayer4 on Mac: 365 captures, 178 ACKed
+changed frames, 11.85 FPS, zero retries, zero CRC and overflow.
+First hash 83990d85 matched, SPI clock register 000070c7 (10 MHz),
+heap 10656 bytes. Repeated random full framebuffer tests matched at
+256×144 and 512×288; gray5 checks also matched. Optical quality not
+verified in this run.
+
+512×288 is the maximum native progressive raster in the current driver:
+one 512-bit HSPI FIFO per visible line, 288 active lines, final bit black.
+A larger raster requires a redesigned multi-burst or interlaced driver.
+Two 640×288 1-bit buffers alone would add 9216 bytes to the existing
+memory allocation; that leaves very little heap. A 512×576 double
+buffer would add 36864 bytes, beyond the available RAM.

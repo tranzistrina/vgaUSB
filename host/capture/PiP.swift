@@ -9,12 +9,14 @@ func log(_ message:String){
     FileHandle.standardError.write(Data((message+"\n").utf8))
 }
 
-// Capture a single PiP window, never a screen. Output 192x144 luma, one byte/pixel.
+// Capture a single PiP window, never a screen. Output 4:3 luma, one byte/pixel.
 final class Capture:NSObject, SCStreamOutput, SCStreamDelegate {
     private var stream:SCStream?
     private var win:SCWindow?
     private var frames=0
     private var limit=0
+    private var width=192
+    private var height=144
     func stream(_ stream:SCStream,didStopWithError error:Error){
         log("Capture stopped: \(error)")
         exit(1)
@@ -26,17 +28,17 @@ final class Capture:NSObject, SCStreamOutput, SCStreamDelegate {
           let image=sample.imageBuffer else {return}
         CVPixelBufferLockBaseAddress(image,.readOnly)
         defer { CVPixelBufferUnlockBaseAddress(image,.readOnly) }
-        guard CVPixelBufferGetWidth(image)==192, CVPixelBufferGetHeight(image)==144,
+        guard CVPixelBufferGetWidth(image)==width, CVPixelBufferGetHeight(image)==height,
           let base=CVPixelBufferGetBaseAddress(image) else {return}
         let stride=CVPixelBufferGetBytesPerRow(image)
-        var data=Data(count:192*144)
+        var data=Data(count:width*height)
         data.withUnsafeMutableBytes { (dst: UnsafeMutableRawBufferPointer) in
-            for y in 0..<144 {
+            for y in 0..<height {
                 let row=base.advanced(by:stride*y).assumingMemoryBound(to:UInt8.self)
-                for x in 0..<192 {
+                for x in 0..<width {
                     let i=4*x
                     let luma=29*Int(row[i])+150*Int(row[i+1])+77*Int(row[i+2])
-                    dst[192*y+x]=UInt8((luma+128)>>8)
+                    dst[width*y+x]=UInt8((luma+128)>>8)
                 }
             }
         }
@@ -48,6 +50,7 @@ final class Capture:NSObject, SCStreamOutput, SCStreamDelegate {
         let args=CommandLine.arguments
         let needle=args.count>1 ? args[1] : "Bad Apple"
         if args.count>2 {limit=Int(args[2]) ?? 0}
+        if args.count>3 && args[3]=="hires" {width=384; height=288}
         guard CGPreflightScreenCaptureAccess() else {log("Screen Recording permission required for Terminal");exit(2)}
         let content=try await SCShareableContent.excludingDesktopWindows(true,onScreenWindowsOnly:true)
         let candidates=content.windows.filter{ w in
@@ -57,9 +60,9 @@ final class Capture:NSObject, SCStreamOutput, SCStreamDelegate {
         }
         guard candidates.count==1,let w=candidates.first else {log("Expected one 4:3 PiP matching \(needle), found \(candidates.count)");exit(3)}
         win=w
-        log("PiP \(w.windowID) \(w.owningApplication?.applicationName ?? "") \(w.frame) -> 192x144")
+        log("PiP \(w.windowID) \(w.owningApplication?.applicationName ?? "") \(w.frame) -> \(width)x\(height)")
         let cfg=SCStreamConfiguration()
-        cfg.width=192; cfg.height=144
+        cfg.width=width; cfg.height=height
         cfg.showsCursor=false
         cfg.capturesAudio=false
         cfg.ignoreShadowsSingleWindow=true

@@ -1,5 +1,7 @@
 """Stream one macOS PiP window to RCA; select ESP or host Bayer dithering."""
 import argparse
+from functools import lru_cache
+from PIL import Image
 from pathlib import Path
 import subprocess
 import sys
@@ -16,21 +18,41 @@ SIZE = (192, 144)
 N = SIZE[0] * SIZE[1]
 
 
-def mono_raster(data, bayer):
-    """Independent check of 192x144 centered in the 256x144 CVBS raster."""
-    output = bytearray(32 * 144)
-    for y in range(144):
-        for x in range(192):
-            rank = 0
-            k = 1
+@lru_cache(maxsize=8)
+def bayer_tables(bayer):
+    n = bayer or 1
+    tables = []
+    for y in range(n):
+        row = []
+        for x in range(n):
+            rank, k = 0, 1
             while k < bayer:
                 rank = 4 * rank + 2 * bool((x ^ y) & k) + bool(y & k)
                 k *= 2
-            threshold = (2 * rank + 1) * 255 // (2 * bayer * bayer) if bayer else 127
-            if data[y * 192 + x] > threshold:
-                pos = x + 32
-                output[y * 32 + pos // 8] |= 128 >> (pos % 8)
-    return bytes(output)
+            t = (2 * rank + 1) * 255 // (2 * bayer * bayer) if bayer else 127
+            row.append(bytes(255 if v > t else 0 for v in range(256)))
+        tables.append(row)
+    return tables
+
+
+def mono_raster(data, bayer, size=SIZE):
+    """Apply Bayer and center 4:3 pixels in the native 16:9 raster."""
+    w, h = size
+    assert size in ((192, 144), (384, 288)) and len(data) == w*h
+    out_w = h * 16 // 9
+    left = (out_w - w) // 2
+    tables = bayer_tables(bayer)
+    n = len(tables)
+    gray = bytearray(data)
+    for y in range(n):
+        for x in range(n):
+            for j in range(y, h, n):
+                offset = j*w+x
+                gray[offset:(j+1)*w:n] = data[offset:(j+1)*w:n].translate(tables[y][x])
+    packed = Image.frombytes("L", size, bytes(gray)).convert("1", dither=Image.Dither.NONE)
+    result = Image.new("1", (out_w,h))
+    result.paste(packed, (left,0))
+    return result.tobytes()
 
 
 def raster_hash(output):
@@ -47,6 +69,7 @@ def main():
     p.add_argument("--baud", type=int, default=2000000)
     p.add_argument("--dither", type=int, choices=(0, 2, 4, 8), default=4)
     p.add_argument("--dither-location", choices=("esp", "host"), default="esp")
+    p.add_argument("--resolution", choices=("256x144", "512x288"), default="256x144")
     p.add_argument("--fps", type=float, default=15)
     p.add_argument("--seconds", type=float, default=0, help="0 = until Ctrl+C/window closes")
     args = p.parse_args()
@@ -54,7 +77,12 @@ def main():
         p.error("invalid fps/duration")
     if not any(x.device == args.port and x.vid == 0x1A86 and x.pid == 0x7523 for x in comports()):
         raise RuntimeError("expected CH340 port not found")
-    process = subprocess.Popen([str(ROOT / "logs/pip"), args.title], stdout=subprocess.PIPE)
+    high = args.resolution == "512x288"
+    input_size = (384, 288) if high else SIZE
+    raster_size = (512, 288) if high else (256, 144)
+    nbytes = input_size[0] * input_size[1]
+    process = subprocess.Popen([str(ROOT / "logs/pip"), args.title, "0",
+                                "hires" if high else "low"], stdout=subprocess.PIPE)
     condition = threading.Condition()
     latest = [0, None]
     ended = False
@@ -63,8 +91,8 @@ def main():
         nonlocal ended
         try:
             while True:
-                data = process.stdout.read(N)
-                if len(data) != N:
+                data = process.stdout.read(nbytes)
+                if len(data) != nbytes:
                     break
                 with condition:
                     latest[:] = [latest[0] + 1, data]
@@ -92,7 +120,7 @@ def main():
             raise RuntimeError("not RCA firmware")
         print(hello, flush=True)
         on_host = args.dither_location == "host"
-        size = (256, 144) if on_host else SIZE
+        size = raster_size if on_host else input_size
         configure(link, "mono1" if on_host else "gray8", size,
                   "off" if on_host or not args.dither else "bayer" + str(args.dither))
         print(f"dither={args.dither} location={args.dither_location} input={size}", flush=True)
@@ -114,7 +142,7 @@ def main():
             if data == prev:
                 continue
             next_send = time.monotonic() + 1 / args.fps
-            wire = mono_raster(data, args.dither) if on_host else data
+            wire = mono_raster(data, args.dither, input_size) if on_host else data
             if count and wire == previous_wire:
                 prev = data
                 continue
@@ -124,7 +152,7 @@ def main():
             distinct += 1
             if count == 1:
                 actual = link.call(20).decode().lower()
-                expected = raster_hash(wire if on_host else mono_raster(data, args.dither))
+                expected = raster_hash(wire if on_host else mono_raster(data, args.dither, input_size))
                 print(f"first frame hash: {actual} expected: {expected}", flush=True)
                 if actual != expected:
                     raise RuntimeError("framebuffer mismatch")
