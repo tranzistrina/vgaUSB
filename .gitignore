@@ -1,0 +1,8 @@
+.venv/
+.refs/
+.pio/
+firmware/lib/ESPVGAX2
+backups/
+*.log
+__pycache__/
+releases/*.bin
