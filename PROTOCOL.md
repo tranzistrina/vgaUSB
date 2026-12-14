@@ -40,3 +40,7 @@ Command decimal | payload and effect
 
 Format 0 MONO1 MSB first, 1 GRAY8 linear byte, 2 COLOR4 high nibble first, 3 RGB332_COMPAT RRR GGG BB. Physical bits low to high R, G high, B, G low. Internal framebuffer even pixel in low nibble. R and B quantized to 2 levels each, green to 4. Threshold uses nearest code, ordered dithering varies thresholds across pixels. No native 8-bit DAC.
 
+
+RCA 0.5.0 adds command 26, native MONO1 byte patches within BEGIN/END,
+and an experimental 640×288 raster. See docs/CVBS.md for exact format
+and capability detection (delta26).

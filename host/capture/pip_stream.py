@@ -11,6 +11,7 @@ import time
 ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / "host"))
 from protocol import Link
+from delta import send_native
 from vga_image import configure, frame
 from serial.tools.list_ports import comports
 
@@ -35,11 +36,11 @@ def bayer_tables(bayer):
     return tables
 
 
-def mono_raster(data, bayer, size=SIZE):
+def mono_raster(data, bayer, size=SIZE, raster_width=None):
     """Apply Bayer and center 4:3 pixels in the native 16:9 raster."""
     w, h = size
-    assert size in ((192, 144), (384, 288)) and len(data) == w*h
-    out_w = h * 16 // 9
+    assert size in ((192, 144), (384, 288), (480, 288)) and len(data) == w*h
+    out_w = raster_width or h * 16 // 9
     left = (out_w - w) // 2
     tables = bayer_tables(bayer)
     n = len(tables)
@@ -69,7 +70,8 @@ def main():
     p.add_argument("--baud", type=int, default=2000000)
     p.add_argument("--dither", type=int, choices=(0, 2, 4, 8), default=4)
     p.add_argument("--dither-location", choices=("esp", "host"), default="esp")
-    p.add_argument("--resolution", choices=("256x144", "512x288"), default="256x144")
+    p.add_argument("--resolution", choices=("256x144", "512x288", "640x288"), default="256x144")
+    p.add_argument("--delta", choices=("adaptive","rect"), default="adaptive")
     p.add_argument("--fps", type=float, default=15)
     p.add_argument("--seconds", type=float, default=0, help="0 = until Ctrl+C/window closes")
     args = p.parse_args()
@@ -77,12 +79,15 @@ def main():
         p.error("invalid fps/duration")
     if not any(x.device == args.port and x.vid == 0x1A86 and x.pid == 0x7523 for x in comports()):
         raise RuntimeError("expected CH340 port not found")
-    high = args.resolution == "512x288"
-    input_size = (384, 288) if high else SIZE
-    raster_size = (512, 288) if high else (256, 144)
+    high = args.resolution != "256x144"
+    wide = args.resolution == "640x288"
+    input_size = (480,288) if wide else (384,288) if high else SIZE
+    raster_size = (640,288) if wide else (512,288) if high else (256,144)
+    if wide and args.dither_location != "host":
+        p.error("640x288 requires host MONO1")
     nbytes = input_size[0] * input_size[1]
     process = subprocess.Popen([str(ROOT / "logs/pip"), args.title, "0",
-                                "hires" if high else "low"], stdout=subprocess.PIPE)
+                                "wide" if wide else "hires" if high else "low"], stdout=subprocess.PIPE)
     condition = threading.Condition()
     latest = [0, None]
     ended = False
@@ -106,6 +111,7 @@ def main():
     reader.start()
     link = None
     count = distinct = index = 0
+    patch_count = rect_count = 0
     prev = previous_wire = None
     start = time.monotonic()
     next_send = start
@@ -119,7 +125,10 @@ def main():
         if not hello.startswith("rcaUSB"):
             raise RuntimeError("not RCA firmware")
         print(hello, flush=True)
+        if wide and "640x288" not in hello:
+            raise RuntimeError("firmware does not advertise 640x288")
         on_host = args.dither_location == "host"
+        adaptive = on_host and args.delta == "adaptive" and "delta26" in hello
         size = raster_size if on_host else input_size
         configure(link, "mono1" if on_host else "gray8", size,
                   "off" if on_host or not args.dither else "bayer" + str(args.dither))
@@ -142,23 +151,30 @@ def main():
             if data == prev:
                 continue
             next_send = time.monotonic() + 1 / args.fps
-            wire = mono_raster(data, args.dither, input_size) if on_host else data
+            wire = mono_raster(data, args.dither, input_size, raster_size[0]) if on_host else data
             if count and wire == previous_wire:
                 prev = data
                 continue
-            frame(link, wire, size, None if count % 30 == 0 else previous_wire)
+            base = None if count % 30 == 0 else previous_wire
+            if adaptive:
+                kind = send_native(link, wire, size, base)
+                patch_count += kind == "patch"
+                rect_count += kind == "rect"
+            else:
+                frame(link, wire, size, base)
+                rect_count += 1
             previous_wire = wire
             count += 1
             distinct += 1
             if count == 1:
                 actual = link.call(20).decode().lower()
-                expected = raster_hash(wire if on_host else mono_raster(data, args.dither, input_size))
+                expected = raster_hash(wire if on_host else mono_raster(data, args.dither, input_size, raster_size[0]))
                 print(f"first frame hash: {actual} expected: {expected}", flush=True)
                 if actual != expected:
                     raise RuntimeError("framebuffer mismatch")
             prev = data
             elapsed = time.monotonic() - start
-            print(f"captured={index} ack={count} changed={distinct} fps={count/max(elapsed,.001):.2f} retries={link.retries}", flush=True)
+            print(f"captured={index} ack={count} changed={distinct} fps={count/max(elapsed,.001):.2f} retries={link.retries} patches={patch_count} wire={link.sent}", flush=True)
         if ended and process.wait(timeout=3) != 0:
             raise RuntimeError("PiP capture failed")
         if not count:
@@ -179,7 +195,7 @@ def main():
                 print("video:", link.call(24).decode(), flush=True)
             finally:
                 link.close()
-        print(f"summary captured={latest[0]} ack={count} retries={link.retries if link else 0}", flush=True)
+        print(f"summary captured={latest[0]} ack={count} retries={link.retries if link else 0} patches={patch_count} rect={rect_count} wire={link.sent if link else 0}", flush=True)
 
 
 if __name__ == "__main__":

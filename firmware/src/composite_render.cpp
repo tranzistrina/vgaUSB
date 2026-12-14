@@ -106,7 +106,7 @@ bool video(int cmd, uint8_t *p, int n, char *out) {
         (p[0] == 4 && (w != 256 || h != 144)))
       return false;
     cancelFrame();
-    selectRaster(w > 256 || h > 144 || p[0] == 4);
+    selectRaster(w > 512 ? MaxW : (w > 256 || h > 144 || p[0] == 4) ? 512 : 256);
     width = w;
     height = h;
     mode = *p;
@@ -151,6 +151,29 @@ bool video(int cmd, uint8_t *p, int n, char *out) {
     return true;
   case 17:
     return blit(p, n);
+  case 26: {
+    if (mode != 0 || width != W || height != H || invert ||
+        drawPage == frontPage || !n) return false;
+    const unsigned stride=W/8, total=stride*H;
+    // Records: LE offset, u8 count, count literal bytes.
+    for (int pass=0; pass<2; ++pass) {
+      int pos=0;
+      while (pos<n) {
+        if (n-pos<3) return false;
+        unsigned offset=read16(p+pos), count=p[pos+2]; pos+=3;
+        if (!count || count>unsigned(n-pos) || offset+count>total) return false;
+        if (pass) {
+          while (count) {
+            unsigned row=offset/stride, col=offset%stride;
+            unsigned chunk=std::min(count,stride-col);
+            memcpy((*drawPage)[row]+col,p+pos,chunk);
+            offset+=chunk; pos+=chunk; count-=chunk;
+          }
+        } else pos+=count;
+      }
+    }
+    return true;
+  }
   case 18:
     if (n)
       return false;

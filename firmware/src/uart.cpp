@@ -47,7 +47,7 @@ static void transmit() {
 #ifdef CVBS
 int cell = 8;
 void resetTextGrid() {
-  cell = W / 32;
+  cell = W >= 512 ? 16 : 8;
   x = y = lead = 0;
 }
 #else
@@ -107,7 +107,7 @@ static bool execute(int cmd, uint8_t *p, int n, char *out) {
   if (cmd == 25) {
     if (n != 1 || (*p != 1 && *p != 2))
       return false;
-    cell = (W / 32) * (*p);
+    cell = (W >= 512 ? 16 : 8) * (*p);
     x = y = lead = 0;
     cancelFrame();
     return true;
@@ -119,10 +119,7 @@ static bool execute(int cmd, uint8_t *p, int n, char *out) {
   case 1:
   case 2:
 #ifdef CVBS
-    strcpy(
-        out,
-        "rcaUSB 0.4.0 256x144 512x288 gray5 CVBS PAL50 mono1 gray8 color4-luma "
-        "rgb332-luma max=1024");
+    snprintf(out, 200, "rcaUSB 0.5.0 256x144 512x288 %dx288 delta26 gray5 CVBS PAL50 mono1 gray8 color4-luma rgb332-luma max=1024", MaxW);
     return true;
   case 24:
     snprintf(out, 200,

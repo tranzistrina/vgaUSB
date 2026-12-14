@@ -73,3 +73,28 @@ A larger raster requires a redesigned multi-burst or interlaced driver.
 Two 640×288 1-bit buffers alone would add 9216 bytes to the existing
 memory allocation; that leaves very little heap. A 512×576 double
 buffer would add 36864 bytes, beyond the available RAM.
+
+## 640×288 experimental wide mode, firmware 0.5.0
+
+```sh
+./RCA-PiP.command --resolution 640x288 --dither-location host
+```
+
+480×288 samples for a 4:3 window, 80 black columns each side.
+The 640 raster is displayed on the same widescreen TV, so pixels
+are not assumed square. Adaptive native delta is automatic when the
+firmware advertises delta26. Compare with --delta rect; choose
+--resolution 512x288 for the previous single-burst mode.
+
+Measured 15 s live: 363 captured, 189 acknowledged (12.57 FPS),
+129 patch / 60 rectangle frames, 468942 total TX bytes including
+setup/status, no host retransmissions, CRC=0, overflow=0,
+first hash 2a16736f matched. Missed counter unchanged at 2 in
+the final samples, jitter counter ended at 14. Optical seam,
+sharpness and geometry are not measured by these counters.
+
+Identical deterministic 31-frame sparse-change test on real board:
+old rectangles 148103 TX bytes / 3.181 s / 9.75 FPS;
+adaptive patches 30612 TX bytes / 0.843 s / 36.78 FPS.
+Both final hashes a2bac84a, no host retries. This is a sparse
+synthetic workload, not live video FPS. Wire saving 79.3%.

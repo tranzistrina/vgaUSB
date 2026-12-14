@@ -20,3 +20,40 @@ Timer1 работает от 80 МГц, делитель 16, 160 отсчёто�
 - MODE ширина 128..256, высота 72..144. В клиенте использовать 128x72, 160x90, 160x120 или 256x144. Сохраняются пропорции внутри 256×144. Для 4:3 телевизора геометрия может требовать настройки формата изображения.
 - COLOR4 переводится в яркость по палитре, RGB332 в яркость через LUT 77R+150G+29B с делением на 256. В GRAY8 порог и Bayer выполняет ESP. Для MONO1 без инверсии в родном размере выровненные блоки сразу копируются в экран.
 - HASH возвращает FNV-1a от 4608 байт. Команда 24 без данных читает внутренние счётчики. active — запуски HSPI. missed — события занятости на старте следующей строки либо преждевременной готовности в середине строки. Это не число потерянных кадров. jitter1us — отклонение интервала входов ISR от 5120 тактов больше чем на 160 тактов. peakCycles — максимум абсолютного отклонения за весь запуск. Данные не измеряют напряжения и форму сигнала.
+
+## 0.5.0: experimental 640×288, two HSPI bursts per line
+
+No wiring change. Native 640×288 has two 80×288-byte pages, 46080
+bytes total. Each visible line is serialized in two 320-bit bursts
+through the same 512-bit HSPI FIFO, first at nominal 10.4 us and the
+second after the first completes, at 13.333 MHz. The tail ISR waits
+at most 8 us for idle. Final bit is black. There is a nonzero refill
+gap between bursts; its optical effect must be checked on the TV.
+The 50.08 Hz progressive line/field timing is unchanged. Register
+clock 00005085. Modes 256×144 and 512×288 remain single-burst.
+RAM 79300/81920 bytes (96.8%), measured free heap 1168 bytes.
+A further 32 columns in both pages would need 2304 more bytes;
+there is no safe reserve with the current architecture. A larger
+single page would trade atomic frame presentation for tearing risk.
+
+Alternatives without HSPI: direct GPIO on D7 is technically possible
+but the 640 mode allows only about 12 CPU cycles per pixel at 160 MHz,
+and software must also poll UART and maintain sync. This approach
+has not been bench tested. Arduino ESP8266 core's core_esp8266_i2s.cpp
+defines I2SO_DATA as GPIO3, which is tied to the USB-UART bridge TX on
+this board. I2S DMA is promising for a redesigned circuit/transport,
+not a drop-in replacement on the existing wiring.
+
+## Delta command 26 (native MONO1)
+
+Requires an active BEGIN with a back page, native width and height,
+and inversion off. Payload contains one or more records:
+u16 little-endian flat packed-byte offset, u8 count 1..255, count
+literal replacement bytes. Offset is relative to the active raster
+(row-major, no extra stride). Payload <=1024 bytes. All records
+validated before mutation. Replacement is idempotent on a retry.
+END publishes on the field boundary; ACK confirms base for next
+delta. Repeated BEGIN starts again from the visible page.
+Host chooses between byte patches and existing RLE rectangles based
+on estimated escaped wire bytes plus ACK costs. Every 30th live
+frame is a keyframe; unchanged frames are skipped. No lossy delta.

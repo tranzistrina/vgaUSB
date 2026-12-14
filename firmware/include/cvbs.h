@@ -1,8 +1,11 @@
 #pragma once
 #include <Arduino.h>
-constexpr int MaxW = 512, MaxH = 288;
+#ifndef CVBS_MAX_W
+#define CVBS_MAX_W 640
+#endif
+constexpr int MaxW = CVBS_MAX_W, MaxH = 288;
 extern int W, H;
-void selectRaster(bool hd);
+void selectRaster(int width);
 void resetTextGrid();
 extern volatile uint32_t scans, late, activeLines, missing, worst;
 using Page = uint8_t[MaxH][MaxW / 8];
