@@ -44,6 +44,11 @@ static void transmit() {
   }
   put(126);
 }
+#ifdef CVBS
+int cell = 8;
+#else
+constexpr int cell = 8;
+#endif
 static void character(int c) {
   if (lead) {
     int cp = (lead & 31) * 64 + (c & 63);
@@ -62,7 +67,7 @@ static void character(int c) {
   if (c == 8 || c == 127) {
     if (x)
       x--;
-    glyph(x * 8, y * 8, 0, fg, bg);
+    glyph(x * cell, y * cell, 0, fg, bg);
     return;
   }
   if (c == 10) {
@@ -74,16 +79,16 @@ static void character(int c) {
             : c == 1025              ? 159
             : c == 1105              ? 160
                                      : 31;
-    glyph(x * 8, y * 8, i, fg, bg);
-    if (++x == W / 8) {
+    glyph(x * cell, y * cell, i, fg, bg);
+    if (++x == W / cell) {
       x = 0;
       y++;
     }
   }
-  if (y == H / 8) {
+  if (y == H / cell) {
 #ifdef CVBS
-    memmove(screen, screen[8], sizeof(screen) - W);
-    memset(screen[H - 8], fillByte(bg), W);
+    memmove(*drawPage, (*drawPage)[cell], sizeof(Page) - W * cell / 8);
+    memset((*drawPage)[H - cell], fillByte(bg), W * cell / 8);
 #else
     uint8_t *f = (uint8_t *)V::fbb;
     memmove(f, f + 4 * W, 116 * W);
@@ -94,17 +99,31 @@ static void character(int c) {
 }
 static uint32_t pending, changed;
 static bool execute(int cmd, uint8_t *p, int n, char *out) {
+#ifdef CVBS
+  if (cmd == 25) {
+    if (n != 1 || (*p != 1 && *p != 2))
+      return false;
+    cell = 8 * (*p);
+    x = y = lead = 0;
+    cancelFrame();
+    return true;
+  }
+  if (cmd == 1 || cmd == 8 || cmd == 9)
+    cancelFrame();
+#endif
   switch (cmd) {
   case 1:
   case 2:
 #ifdef CVBS
-    strcpy(out, "rcaUSB 0.2.0 256x144 CVBS PAL50 mono1 gray8 color4-luma "
+    strcpy(out, "rcaUSB 0.3.0 256x144 CVBS PAL50 mono1 gray8 color4-luma "
                 "rgb332-luma max=1024");
     return true;
   case 24:
     snprintf(out, 200,
-             "scans=%u active=%u missed=%u jitter1us=%u peakCycles=%u clk=%08x u=%08x u1=%08x mux=%08x",
-             scans, activeLines, missing, late, worst, (unsigned)SPI1CLK, (unsigned)SPI1U,(unsigned)SPI1U1,(unsigned)GPMUX);
+             "scans=%u active=%u missed=%u jitter1us=%u peakCycles=%u clk=%08x "
+             "u=%08x u1=%08x mux=%08x",
+             scans, activeLines, missing, late, worst, (unsigned)SPI1CLK,
+             (unsigned)SPI1U, (unsigned)SPI1U1, (unsigned)GPMUX);
 #else
     snprintf(out, 200, "vgaUSB 0.1.0 %dx240 max=1024", W);
 #endif
@@ -139,7 +158,7 @@ static bool execute(int cmd, uint8_t *p, int n, char *out) {
     return false;
   case 8:
 #ifdef CVBS
-    memset(screen, fillByte(bg), sizeof(screen));
+    memset((*drawPage), fillByte(bg), sizeof((*drawPage)));
 #else
     memset((void *)V::fbb, bg * 17, W * 120);
 #endif
@@ -150,7 +169,7 @@ static bool execute(int cmd, uint8_t *p, int n, char *out) {
       character(*p++);
     return true;
   case 10:
-    if (n != 2 || p[0] >= W / 8 || p[1] >= H / 8)
+    if (n != 2 || p[0] >= W / cell || p[1] >= H / cell)
       return false;
     x = p[0];
     y = p[1];
@@ -165,6 +184,10 @@ static bool execute(int cmd, uint8_t *p, int n, char *out) {
 #ifdef VIDEO
     extern bool video(int, uint8_t *, int, char *);
     if (cmd == 19 && n == 0) {
+#ifdef CVBS
+      if (!endFrame())
+        return false;
+#endif
       frames++;
       return true;
     }

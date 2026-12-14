@@ -103,7 +103,54 @@ def show(link, n):
         text(link, 12, 4 if n == 1 else 2, f" RCA {n:02d} ")
 
 
-def main(port):
+def review(link, n):
+    if n == 1:
+        show(link, 2)
+        text(link, 12, 2, " КРУГ   ")
+    elif n == 2:
+        link.call(8)
+        link.call(25, b"\x02")
+        try:
+            for j, line in enumerate(
+                ["RCA 0.3", "Привет!", "Ёжик и Йод", "0123456789", "Ш Щ Ж Ы Ъ"]
+            ):
+                text(link, 2, 2 + j, line)
+        finally:
+            link.call(25, b"\x01")
+    else:
+        show(link, 11)
+
+
+def motion(n, i, reviewing):
+    im = picture(11, i)
+    if reviewing and n == 4:
+        draw = ImageDraw.Draw(im)
+        draw.rectangle((8, 8, 247, 135), outline=255, width=2)
+        draw.line((128, 10, 128, 26), 255)
+    return pack(im, "mono1")
+
+
+def main(port, reviewing=False):
+    cards = (
+        CARDS
+        if not reviewing
+        else [
+            (
+                "Круг и сетка",
+                "Выбери фиксированный 16:9 или Широкий экран вместо автоформата. Сравни круг.",
+            ),
+            ("Крупный текст", "Удобнее ли читать буквы?"),
+            (
+                "Квадрат без рамки",
+                "Есть ли ступенька на квадрате? Меняется ли размер через 10–20 секунд?",
+            ),
+            (
+                "Тот же квадрат с рамкой",
+                "Изменяются ли пропорции при неподвижной рамке?",
+            ),
+        ]
+    )
+
     folder = Path("logs")
     folder.mkdir(exist_ok=True)
     path = folder / dt.datetime.now().strftime("tv-%Y%m%d-%H%M%S.csv")
@@ -111,7 +158,7 @@ def main(port):
     try:
         if not link.call(1).startswith(b"rcaUSB"):
             raise RuntimeError("Ожидалась прошивка RCA")
-        link.speed(1000000)
+        link.speed(2000000 if reviewing else 1000000)
         with path.open("x", encoding="utf-8", newline="") as f:
             log = csv.writer(f)
             log.writerow(["time", "test", "name", "event", "data"])
@@ -121,7 +168,7 @@ def main(port):
                     [
                         dt.datetime.now().isoformat(timespec="seconds"),
                         n,
-                        CARDS[n - 1][0],
+                        cards[n - 1][0],
                         event,
                         data,
                     ]
@@ -132,16 +179,16 @@ def main(port):
             n = 1
             while True:
                 print(
-                    f"\n{n:02d}/{len(CARDS)}  {CARDS[n-1][0]}   •   Вывод на телевизор…"
+                    f"\n{n:02d}/{len(cards)}  {cards[n-1][0]}   •   Вывод на телевизор…"
                 )
-                show(link, n)
+                (review if reviewing else show)(link, n)
                 record("shown", link.call(24).decode())
-                print("ГОТОВО   ", CARDS[n - 1][1])
-                print("Enter → дальше   - → назад   1–12 → перейти   q → выход")
+                print("ГОТОВО   ", cards[n - 1][1])
+                print("Enter → дальше   - → назад   номер → перейти   q → выход")
                 print(
                     "Можно написать комментарий и нажать Enter для сохранения и перехода."
                 )
-                if n >= 11:
+                if n >= (3 if reviewing else 11):
                     i = 1
                     start = time.monotonic()
                     while not select.select(
@@ -150,7 +197,7 @@ def main(port):
                         [],
                         max(0, start + i / (10 if n == 11 else 15) - time.monotonic()),
                     )[0]:
-                        frame(link, pack(picture(n, i), "mono1"), SIZE, raw=True)
+                        frame(link, motion(n, i, reviewing), SIZE, raw=True)
                         i += 1
                 line = sys.stdin.readline()
                 cmd = line.strip()
@@ -159,12 +206,12 @@ def main(port):
                     break
                 if cmd == "-":
                     n = max(1, n - 1)
-                elif cmd in map(str, range(1, len(CARDS) + 1)):
+                elif cmd in map(str, range(1, len(cards) + 1)):
                     n = int(cmd)
                 else:
                     if cmd:
                         record("comment", cmd)
-                    if n == len(CARDS):
+                    if n == len(cards):
                         break
                     n += 1
             print("Готово. Журнал", path.resolve())
@@ -173,4 +220,4 @@ def main(port):
 
 
 if __name__ == "__main__":
-    main(sys.argv[1])
+    main(sys.argv[1], "--review" in sys.argv)

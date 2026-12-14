@@ -66,7 +66,7 @@ bool blit(uint8_t *p, int n) {
   if (mode == 0 && width == W && height == H && !(x % 8) && !(w % 8) &&
       !invert) {
     for (int j = 0; j < h; j++)
-      memcpy(&screen[y + j][x / 8], p + j * stride, stride);
+      memcpy(&(*drawPage)[y + j][x / 8], p + j * stride, stride);
     return true;
   }
   for (int j = 0; j < h; j++)
@@ -94,6 +94,7 @@ bool video(int cmd, uint8_t *p, int n, char *out) {
     int w = read16(p + 1), h = read16(p + 3);
     if (w < 128 || h < 72 || w > W || h > H)
       return false;
+    cancelFrame();
     width = w;
     height = h;
     mode = *p;
@@ -106,7 +107,7 @@ bool video(int cmd, uint8_t *p, int n, char *out) {
     for (int i = 0; i < 16; i++)
       palette[i] = i;
     refresh();
-    memset(screen, 0, sizeof(screen));
+    memset((*drawPage), 0, sizeof((*drawPage)));
     return true;
   }
   case 13:
@@ -139,11 +140,14 @@ bool video(int cmd, uint8_t *p, int n, char *out) {
   case 17:
     return blit(p, n);
   case 18:
-    return !n;
+    if (n)
+      return false;
+    beginFrame();
+    return true;
   case 20: {
     uint32_t hash = 2166136261u;
-    for (int i = 0; i < int(sizeof(screen)); i++)
-      hash = (hash ^ ((uint8_t *)screen)[i]) * 16777619u;
+    for (int i = 0; i < int(sizeof((*drawPage))); i++)
+      hash = (hash ^ ((uint8_t *)frontPage)[i]) * 16777619u;
     sprintf(out, "%08x", hash);
     return true;
   }

@@ -3,7 +3,25 @@
 #include <ESP8266WiFi.h>
 #include <SPI.h>
 static_assert(F_CPU == 160000000L, "timings require 160MHz");
-alignas(4) uint8_t screen[H][W / 8];
+alignas(4) static Page pages[2];
+Page *volatile frontPage = &pages[0];
+Page *drawPage = &pages[0];
+static Page *volatile pending = nullptr;
+void cancelFrame() { drawPage = frontPage; }
+void beginFrame() {
+  Page *src = frontPage;
+  drawPage = src == &pages[0] ? &pages[1] : &pages[0];
+  memcpy(drawPage, src, sizeof(Page));
+}
+bool endFrame() {
+  if (drawPage == frontPage)
+    return false;
+  asm volatile("memw" ::: "memory");
+  pending = drawPage;
+  while (pending) {
+  } // Timer1 publishes at the next field boundary, before ACK.
+  return true;
+}
 volatile uint32_t scans, late, activeLines, missing, worst;
 static uint16_t halfLine;
 static uint32_t last;
@@ -24,6 +42,10 @@ static void IRAM_ATTR pulse() {
   const int n = halfLine;
   if (++halfLine == 624) {
     halfLine = 0;
+    if (pending) {
+      frontPage = pending;
+      pending = nullptr;
+    }
     scans++;
   }
   if (last) {
@@ -52,7 +74,7 @@ static void IRAM_ATTR pulse() {
   const bool visible = n >= 40 && n < 616;
   bool busy = SPI1CMD & SPIBUSY;
   if (visible && !busy) {
-    const uint32_t *row = (const uint32_t *)screen[(n - 40) >> 2];
+    const uint32_t *row = (const uint32_t *)(*frontPage)[(n - 40) >> 2];
     volatile uint32_t *fifo = &SPI1W0;
     for (int k = 0; k < 8; k++)
       fifo[k] = row[k];
@@ -73,7 +95,9 @@ static void IRAM_ATTR pulse() {
 void startCVBS() {
   pinMode(D1, OUTPUT);
   digitalWrite(D1, HIGH);
-  SPI.begin(); SPI.setFrequency(5000000); SPI.setBitOrder(MSBFIRST);
+  SPI.begin();
+  SPI.setFrequency(5000000);
+  SPI.setBitOrder(MSBFIRST);
   GPMUX &= ~(1 << 9);
   SPI1CLK = (15 << 12) | (7 << 6) | 15;
   SPI1C = 0;
@@ -90,10 +114,15 @@ void startCVBS() {
   timer1_write(160);
 }
 void glyph(int x, int y, int index, int fg, int bg) {
+  extern int cell;
+  const int scale = cell / 8;
   for (int j = 0; j < 8; j++) {
     uint8_t row = pgm_read_byte(&glyphs[index][j]);
     for (int i = 0; i < 8; i++)
-      dot(x + i, y + j, fillByte((row >> i) & 1 ? fg : bg));
+      for (int dy = 0; dy < scale; dy++)
+        for (int dx = 0; dx < scale; dx++)
+          dot(x + i * scale + dx, y + j * scale + dy,
+              fillByte((row >> i) & 1 ? fg : bg));
   }
 }
 static void label(int y, const char *s) {
@@ -118,7 +147,7 @@ void setup() {
       dot(x, y, frame || bars || grid || ramp);
     }
   label(12, "ESP8266 RCA READY");
-  label(26, "256x144 CVBS 50Hz v0.2");
+  label(26, "256x144 CVBS 50Hz v0.3");
   startCVBS();
 }
 void pollUart();

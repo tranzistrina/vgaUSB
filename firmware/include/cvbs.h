@@ -2,7 +2,13 @@
 #include <Arduino.h>
 constexpr int W = 256, H = 144;
 extern volatile uint32_t scans, late, activeLines, missing, worst;
-extern uint8_t screen[H][W / 8];
+using Page = uint8_t[H][W / 8];
+extern Page *drawPage;
+extern Page *volatile frontPage;
+void beginFrame();
+bool endFrame();
+void cancelFrame();
+
 void startCVBS();
 void glyph(int, int, int, int, int);
 inline int luminance(int c) {
@@ -10,7 +16,7 @@ inline int luminance(int c) {
          50 * ((c >> 3) & 1);
 }
 inline void dot(int x, int y, bool on) {
-  auto &v = screen[y][x >> 3];
+  auto &v = (*drawPage)[y][x >> 3];
   uint8_t mask = 128 >> (x & 7);
   if (on)
     v |= mask;

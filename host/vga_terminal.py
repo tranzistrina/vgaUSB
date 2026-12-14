@@ -17,6 +17,7 @@ def main():
     p.add_argument("--baud", type=int, default=115200)
     for name in ("list-ports", "clear", "interactive", "status"):
         p.add_argument("--" + name, action="store_true")
+    p.add_argument("--scale", type=int, choices=[1, 2])
     p.add_argument("--file")
     p.add_argument("--text")
     for name in ("cursor", "color"):
@@ -30,6 +31,8 @@ def main():
     link = Link(a.port, a.baud)
     try:
         link.call(1)
+        if a.scale:
+            link.call(25, bytes([a.scale]))
         if a.color:
             link.call(11, bytes(a.color))
         if a.clear:
@@ -53,7 +56,7 @@ def main():
             finally:
                 termios.tcsetattr(0, termios.TCSADRAIN, old)
         elif not any(
-            (a.status, a.file, a.clear, a.cursor, a.color, a.text is not None)
+            (a.scale, a.status, a.file, a.clear, a.cursor, a.color, a.text is not None)
         ):
             while chunk := sys.stdin.buffer.read1(256):
                 send(link, chunk)
