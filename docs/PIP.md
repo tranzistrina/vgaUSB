@@ -183,3 +183,44 @@ mean, 153.05 ms max. At 3 Mbaud retries occurred; also fixed an
 independent negative-sleep race. Keep 2 Mbaud default. No virtual
 display created: current capture is already scaled, and observed
 send/commit latency dominates. Virtual display performance not tested.
+
+## Process-owned virtual macOS display
+
+```sh
+./RCA-Virtual.command
+```
+
+Creates a separate extended desktop named RCA Virtual Display and captures
+only that display, not the physical primary. Requests 512×288 non-HiDPI,
+60 Hz; on macOS 26.6.2 (25G83) the system negotiated 256×144 instead.
+512×288 was listed but CGDisplaySetDisplayMode returned 1001. The
+helper accepts a smaller 16:9 mode and reports the actual geometry;
+it rejects a larger or wrong-aspect fallback. Native capture is
+nearest-neighbor expanded to the 512×576i output before Bayer, so no
+extra source detail is claimed. The main display remains unchanged.
+On this Mac the virtual desktop was placed to the left of the main
+display. Drag windows across the left edge or use macOS window menu
+to move to the named display (if available).
+
+Stop with Ctrl+C in the sender's Terminal. The capture child and
+virtual display owner terminate, the display disappears and TV clears.
+No startup item, third-party installation, sudo or permission changes.
+The helper uses undocumented CoreGraphics CGVirtualDisplay classes
+(runtime-checked); macOS updates can break it. See Chromium's
+virtual_display_util_mac.mm for API reference:
+https://chromium.googlesource.com/chromium/src/+/HEAD/ui/display/mac/test/virtual_display_util_mac.mm
+
+For a more usable square-pixel 16:9 desktop, an explicitly requested
+1024×576 mode negotiated at its full size on this Mac:
+```sh
+./RCA-Virtual.command --virtual-size 1024x576
+```
+That is horizontally resampled to 512×576i. To select the progressive
+output instead, append --resolution 512x288. Only one UART sender
+may run at once.
+
+Verified an eight-second bounded capture on actual 256×144: 21 complete
+source frames, 7 distinct ACKed updates (mostly static desktop),
+first raster hash 011f706c matched, zero retries and CRC/overflow events,
+display owner released and only main screen remained. This is not a
+motion FPS benchmark. Actual dither/legibility needs optical comparison.

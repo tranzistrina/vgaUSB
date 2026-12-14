@@ -1,5 +1,6 @@
 """Stream an explicitly selected macOS PiP or display to RCA."""
 import argparse
+import select
 from collections import deque
 from functools import lru_cache
 from PIL import Image
@@ -66,7 +67,8 @@ def raster_hash(output):
 
 def main():
     p = argparse.ArgumentParser(description=__doc__)
-    p.add_argument("--source", choices=("pip","display"), default="pip")
+    p.add_argument("--source", choices=("pip","display","virtual"), default="pip")
+    p.add_argument("--virtual-size", choices=("512x288","1024x576","256x144"), default="512x288")
     p.add_argument("--display-id", type=int, help="CG display ID; default is primary")
     p.add_argument("--title", default="Bad Apple")
     p.add_argument("--port", default="/dev/cu.usbserial-1110")
@@ -89,18 +91,39 @@ def main():
     interlace = args.resolution == "512x576"
     input_size = (384,576) if interlace else (480,288) if wide else (384,288) if high else SIZE
     raster_size = (512,576) if interlace else (640,288) if wide else (512,288) if high else (256,144)
-    desktop = args.source == "display"
+    virtual = args.source == "virtual"
+    desktop = args.source in ("display","virtual")
     if desktop: input_size = raster_size
-    if args.display_id is not None and not desktop: p.error("--display-id requires --source display")
+    if args.display_id is not None and args.source != "display": p.error("--display-id requires --source display")
     if (desktop or wide or interlace) and args.dither_location != "host":
         p.error("experimental high modes require host MONO1")
     capture_size = ((1024,576) if desktop else (768,576)) if interlace else input_size
+    owner = None
+    if virtual:
+        owner = subprocess.Popen([str(ROOT/"logs/virtual-display"), *args.virtual_size.split("x")], stdout=subprocess.PIPE)
+        try:
+            if not select.select([owner.stdout],[],[],12)[0]:
+                raise RuntimeError("virtual display creation timed out")
+            did, vw, vh = map(int,owner.stdout.readline().split())
+            args.display_id=did
+            capture_size=(vw,vh)
+            print(f"Virtual source {did}: {vw}x{vh}; RCA {args.resolution}",flush=True)
+        except BaseException:
+            owner.terminate()
+            owner.wait(timeout=5)
+            raise
     nbytes = capture_size[0] * capture_size[1]
     command = [str(ROOT / "logs/pip"), args.title, "0",
                "interlace" if interlace else "wide" if wide else "hires" if high else "low",
                args.source]
     if args.display_id is not None: command.append(str(args.display_id))
-    process = subprocess.Popen(command, stdout=subprocess.PIPE)
+    try:
+        process = subprocess.Popen(command, stdout=subprocess.PIPE)
+    except BaseException:
+        if owner:
+            owner.terminate()
+            owner.wait(timeout=5)
+        raise
     condition = threading.Condition()
     latest = [0, None]
     ended = False
@@ -112,8 +135,9 @@ def main():
                 data = process.stdout.read(nbytes)
                 if len(data) != nbytes:
                     break
-                if interlace:
-                    data = Image.frombytes("L",capture_size,data).resize(input_size,Image.Resampling.LANCZOS).tobytes()
+                if capture_size!=input_size:
+                    method=Image.Resampling.NEAREST if virtual and capture_size[0]<=input_size[0] and capture_size[1]<=input_size[1] else Image.Resampling.LANCZOS
+                    data = Image.frombytes("L",capture_size,data).resize(input_size,method).tobytes()
                 with condition:
                     latest[:] = [latest[0] + 1, data]
                     condition.notify()
@@ -249,6 +273,11 @@ def main():
             except subprocess.TimeoutExpired:
                 process.kill()
                 process.wait()
+        if owner:
+            if owner.poll() is None: owner.terminate()
+            try: owner.wait(timeout=5)
+            except subprocess.TimeoutExpired:
+                owner.kill();owner.wait()
         if link:
             try:
                 print("after:", link.call(3).decode(), flush=True)

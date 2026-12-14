@@ -59,7 +59,8 @@ final class Capture:NSObject, SCStreamOutput, SCStreamDelegate {
         if args.count>3 && args[3]=="interlace" {width=768; height=576}
         guard CGPreflightScreenCaptureAccess() else {log("Screen Recording permission required for Terminal");exit(2)}
         let content=try await SCShareableContent.excludingDesktopWindows(true,onScreenWindowsOnly:true)
-        let displayMode=args.count>4 && args[4]=="display"
+        let virtualMode=args.count>4 && args[4]=="virtual"
+        let displayMode=args.count>4 && (args[4]=="display" || virtualMode)
         let filter:SCContentFilter
         if displayMode {
             let id=args.count>5 ? UInt32(args[5]) : CGMainDisplayID()
@@ -73,6 +74,7 @@ final class Capture:NSObject, SCStreamOutput, SCStreamDelegate {
             case "hires": width=512; height=288
             default: width=256; height=144
             }
+            if virtualMode {width=display.width; height=display.height}
             let scale=min(Double(width)/Double(display.width),Double(height)/Double(display.height))
             captureWidth=max(2,Int(Double(display.width)*scale)/2*2)
             captureHeight=max(2,Int(Double(display.height)*scale)/2*2)
