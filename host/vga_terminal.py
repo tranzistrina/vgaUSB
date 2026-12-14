@@ -17,6 +17,7 @@ def main():
     p.add_argument("--baud", type=int, default=115200)
     for name in ("list-ports", "clear", "interactive", "status"):
         p.add_argument("--" + name, action="store_true")
+    p.add_argument("--size", choices=["256x144", "512x288"])
     p.add_argument("--scale", type=int, choices=[1, 2])
     p.add_argument("--file")
     p.add_argument("--text")
@@ -31,6 +32,10 @@ def main():
     link = Link(a.port, a.baud)
     try:
         link.call(1)
+        if a.size:
+            from vga_image import configure
+
+            configure(link, "mono1", tuple(map(int, a.size.split("x"))))
         if a.scale:
             link.call(25, bytes([a.scale]))
         if a.color:
@@ -56,7 +61,16 @@ def main():
             finally:
                 termios.tcsetattr(0, termios.TCSADRAIN, old)
         elif not any(
-            (a.scale, a.status, a.file, a.clear, a.cursor, a.color, a.text is not None)
+            (
+                a.size,
+                a.scale,
+                a.status,
+                a.file,
+                a.clear,
+                a.cursor,
+                a.color,
+                a.text is not None,
+            )
         ):
             while chunk := sys.stdin.buffer.read1(256):
                 send(link, chunk)

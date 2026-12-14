@@ -131,7 +131,7 @@ def motion(n, i, reviewing):
     return pack(im, "mono1")
 
 
-def main(port, reviewing=False):
+def main(port, reviewing=False, hires=False):
     cards = (
         CARDS
         if not reviewing
@@ -152,10 +152,16 @@ def main(port, reviewing=False):
         ]
     )
 
+    display = review if reviewing else show
+    if hires:
+        import hires_cards
+
+        cards = hires_cards.CARDS
+        display = hires_cards.show
     folder = Path("logs")
     folder.mkdir(exist_ok=True)
     path = folder / dt.datetime.now().strftime("tv-%Y%m%d-%H%M%S.csv")
-    rate = 2000000 if reviewing else 1000000
+    rate = 2000000 if reviewing or hires else 1000000
     link = None
 
     def connect():
@@ -174,10 +180,12 @@ def main(port, reviewing=False):
                 hello = candidate.call(1)
             if not hello.startswith(b"rcaUSB"):
                 raise RuntimeError("Ожидалась прошивка RCA")
+            if hires and b"gray5" not in hello:
+                raise RuntimeError("Нужна прошивка RCA с gray5")
             if candidate.s.baudrate != rate:
                 candidate.speed(rate)
             candidate.active_rate = rate
-            if hello.startswith((b"rcaUSB 0.3",b"rcaUSB 0.4")):
+            if hello.startswith((b"rcaUSB 0.3", b"rcaUSB 0.4")):
                 candidate.call(25, b"\x01")
             link = candidate
         except BaseException:
@@ -211,14 +219,14 @@ def main(port, reviewing=False):
                     print(
                         f"\n{n:02d}/{len(cards)}  {cards[n-1][0]}   •   Вывод на телевизор…"
                     )
-                    (review if reviewing else show)(link, n)
+                    display(link, n)
                     record("shown", link.call(24).decode())
                     print("ГОТОВО   ", cards[n - 1][1])
                     print("Enter → дальше   - → назад   номер → перейти   q → выход")
                     print(
                         "Можно написать комментарий и нажать Enter для сохранения и перехода."
                     )
-                    if n >= (3 if reviewing else 11):
+                    if not hires and n >= (3 if reviewing else 11):
                         i = 1
                         start = time.monotonic()
                         while not select.select(
@@ -282,4 +290,4 @@ def main(port, reviewing=False):
 
 
 if __name__ == "__main__":
-    main(sys.argv[1], "--review" in sys.argv)
+    main(sys.argv[1], "--review" in sys.argv, "--hires" in sys.argv)

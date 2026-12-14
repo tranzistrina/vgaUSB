@@ -5,7 +5,7 @@ from itertools import groupby
 from PIL import Image, ImageOps
 from protocol import Link
 
-MODES = ["mono1", "gray8", "color4", "rgb332-compat"]
+MODES = ["mono1", "gray8", "color4", "rgb332-compat", "gray5"]
 DITHER = {"threshold": 0, "off": 0, "bayer2": 2, "bayer4": 4, "bayer8": 8}
 
 
@@ -30,6 +30,8 @@ def options():
             "256x240",
             "320x180",
             "320x240",
+            "384x216",
+            "512x288",
         ],
         default="256x144",
     )
@@ -38,6 +40,8 @@ def options():
 
 
 def configure(link, mode, size, dither="off", invert=False, brightness=0, contrast=128):
+    if mode == "gray5" and size != (256, 144):
+        raise ValueError("gray5 expects 256x144 GRAY8 input")
     link.call(12, struct.pack("<BHH", MODES.index(mode), *size))
     link.call(13, bytes([DITHER[dither], invert]))
     link.call(14, struct.pack("b", brightness))
@@ -45,7 +49,7 @@ def configure(link, mode, size, dither="off", invert=False, brightness=0, contra
 
 
 def pack(im, mode):
-    if mode == "gray8":
+    if mode in ("gray8", "gray5"):
         return im.convert("L").tobytes()
     if mode == "mono1":
         return im.convert("1", dither=Image.Dither.NONE).tobytes()

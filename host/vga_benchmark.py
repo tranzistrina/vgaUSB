@@ -94,10 +94,17 @@ def main():
     p.add_argument("--rates", action="store_true")
     p.add_argument("--output", default="benchmarks/results")
     p.add_argument("--mode", choices=MODES)
+    p.add_argument("--size", choices=["256x144", "384x216", "512x288"])
     p.add_argument("--target", action="store_true")
     a = p.parse_args()
     link = Link(a.port)
     link.call(1)
+    sizes = (
+        [tuple(map(int, a.size.split("x")))]
+        if a.size
+        else ([(256, 144)] if a.target else SIZES)
+    )
+    modes = [a.mode] if a.mode else MODES[:4]
     rates = RATES if a.rates else [a.baud]
     path = Path(a.output)
     path.parent.mkdir(parents=True, exist_ok=True)
@@ -120,8 +127,8 @@ def main():
                 if a.rates:
                     save(measure(link, rate, (0, 0), "ping", a.seconds))
                 else:
-                    for size in ([(256, 144)] if a.target else SIZES):
-                        for mode in ([a.mode] if a.mode else MODES):
+                    for size in sizes:
+                        for mode in modes:
                             save(measure(link, rate, size, mode, a.seconds))
             except (TimeoutError, SerialException, ValueError, RuntimeError) as e:
                 save([rate, "failed"] + ["-"] * 10 + [str(e)])
